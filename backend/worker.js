@@ -230,15 +230,26 @@ async function handleHistory(url) {
 }
 
 async function handleNews(url) {
-  const query = (url.searchParams.get('q') || 'nifty sensex').trim().slice(0, 80);
-  const search = new URL(YAHOO_SEARCH_URL);
-  search.searchParams.set('q', query);
-  search.searchParams.set('quotesCount', '0');
-  search.searchParams.set('newsCount', '12');
-  const data = await fetchJSON(search.toString());
-  const news = (data.news || [])
-    .filter(n => n.title && /^https:\/\//.test(n.link || ''))
-    .map(n => ({ title: n.title, publisher: n.publisher || '', link: n.link, time: n.providerPublishTime || null }));
+  const query = (url.searchParams.get('q') || 'nifty').trim().slice(0, 80);
+  const searchNews = async q => {
+    const search = new URL(YAHOO_SEARCH_URL);
+    search.searchParams.set('q', q);
+    search.searchParams.set('quotesCount', '0');
+    search.searchParams.set('newsCount', '12');
+    try {
+      const data = await fetchJSON(search.toString());
+      return (data.news || [])
+        .filter(n => n.title && /^https:\/\//.test(n.link || ''))
+        .map(n => ({ title: n.title, publisher: n.publisher || '', link: n.link, time: n.providerPublishTime || null }));
+    } catch { return []; }
+  };
+  // Yahoo's search returns no news for long phrases; fall back to short market queries
+  let news = await searchNews(query);
+  if (!news.length) {
+    const [a, b] = await Promise.all([searchNews('nifty'), searchNews('sensex')]);
+    const seen = new Set();
+    news = [...a, ...b].filter(n => !seen.has(n.link) && seen.add(n.link)).sort((x, y) => (y.time || 0) - (x.time || 0)).slice(0, 12);
+  }
   return jsonResponse({ news, source: 'yahoo-search' });
 }
 

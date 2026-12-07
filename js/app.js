@@ -206,10 +206,19 @@ function parseAllQuotes(items) {
   return list;
 }
 
+function withSensexConflict(q) {
+  if (!q || q.sym !== '^BSESN' || !sensexCandleToday || ForecastEngine.isNseOpen()) return q;
+  return Math.abs(q.price - sensexCandleToday) / sensexCandleToday > 0.0005 ? { ...q, conflict: { candle: sensexCandleToday } } : q;
+}
+
 function freshnessNote(q) {
   if (!q) return '';
   if (q.stale) return `<span style="color:var(--amber);font-size:10px" title="Yahoo has not updated this index today — value may be the previous close">⚠ STALE</span>`;
   if (q.delayed) return `<span style="color:var(--amber);font-size:10px" title="Last update ${q.ageMin} min ago">⏱ DELAYED ${q.ageMin}m</span>`;
+  if (q.conflict) {
+    const alt = Number(q.conflict.candle).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return `<span style="color:var(--amber);font-size:10px" title="After the close Yahoo's live quote and its daily candle disagree. One of them is BSE's VWAP, not the official close. Check bseindia.com for the official value.">⚠ UNVERIFIED · other feed: ${alt}</span>`;
+  }
   if (!q.asOf) return '';
   const caveat = q.sym === '^BSESN' && q.source !== 'BSE' ? ' title="Yahoo feed — after market close it can show BSE VWAP instead of the official closing value"' : '';
   return `<span style="color:var(--text-muted);font-size:10px"${caveat}>${q.source || 'Yahoo'} · ${q.asOf}${caveat ? ' ⓘ' : ''}</span>`;
@@ -238,6 +247,7 @@ function sectorRowInner(name, valStr, q) {
 }
 
 let lastKnownSensexPrice = null;
+let sensexCandleToday = null; // today's ^BSESN daily close from history, to flag a disagreeing live quote
 let lastKnownNiftyPrice = null;
 let autoRefreshTimer = null;
 let isLiveUpdating = false;
@@ -254,13 +264,13 @@ const globalsList = [
   { name: 'CRUDE OIL', sym: 'CL=F', prefix: '$', country: 'GLOBAL' },
   { name: 'GOLD', sym: 'GC=F', prefix: '$', country: 'GLOBAL' },
   { name: 'USD/INR', sym: 'INR=X', prefix: '₹', country: 'INDIA' },
-  { name: 'NIFTY BANK', sym: '^NSEBANK', prefix: '₹', country: 'SECTOR' },
+  { name: 'NIFTY BANK', sym: '^NSEBANK', prefix: '', country: 'SECTOR' },
   // Yahoo's ^CNXFIN is "NIFTY FINSRV25 50" (a different index, ~6% off); this is Nifty Financial Services
-  { name: 'NIFTY FIN SRV', sym: 'NIFTY_FIN_SERVICE.NS', prefix: '₹', country: 'SECTOR' },
-  { name: 'NIFTY IT', sym: '^CNXIT', prefix: '₹', country: 'SECTOR' },
-  { name: 'NIFTY AUTO', sym: '^CNXAUTO', prefix: '₹', country: 'SECTOR' },
-  { name: 'NIFTY MIDCAP', sym: '^NSEMDCP50', prefix: '₹', country: 'SECTOR' },
-  { name: 'NIFTY PHARMA', sym: '^CNXPHARMA', prefix: '₹', country: 'SECTOR' },
+  { name: 'NIFTY FIN SRV', sym: 'NIFTY_FIN_SERVICE.NS', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY IT', sym: '^CNXIT', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY AUTO', sym: '^CNXAUTO', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY MIDCAP', sym: '^NSEMDCP50', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY PHARMA', sym: '^CNXPHARMA', prefix: '', country: 'SECTOR' },
   { name: 'INDIA VIX', sym: '^INDIAVIX', prefix: '', country: 'SECTOR' }
 ];
 
@@ -392,12 +402,12 @@ async function fetchHistory(symbols) {
 
 async function fetchNews() {
   try {
-    const res = await apiJSON('/api/news?q=' + encodeURIComponent('nifty sensex stock market india'));
-    if (Array.isArray(res.news)) return res.news;
+    const res = await apiJSON('/api/news?q=nifty');
+    if (Array.isArray(res.news) && res.news.length) return res.news;
   } catch (e) {
     console.warn('News API failed, trying proxies:', e.message);
   }
-  const json = await fetchYahooViaProxies('https://query2.finance.yahoo.com/v1/finance/search?q=nifty%20sensex%20stock%20market%20india&quotesCount=0&newsCount=12');
+  const json = await fetchYahooViaProxies('https://query2.finance.yahoo.com/v1/finance/search?q=nifty&quotesCount=0&newsCount=12');
   return (json?.news || [])
     .filter(n => n.title && /^https:\/\//.test(n.link || ''))
     .map(n => ({ title: n.title, publisher: n.publisher || '', link: n.link, time: n.providerPublishTime || null }));
@@ -420,8 +430,19 @@ async function getForecastData(useLive) {
   const live = {};
   parseAllQuotes(liveArr).forEach(p => { live[p.sym] = p; });
 
+  // Sensex after the close: Yahoo sometimes serves BSE's VWAP instead of the official close, on every server.
+  // There is no permitted official BSE feed, so compare the live quote with today's daily candle and, if they
+  // disagree, show both values with a warning instead of silently picking one.
+  const sx = live['^BSESN'];
+  const sxCandles = history['^BSESN'] || [];
+  const sxLast = sxCandles[sxCandles.length - 1];
+  const istDayOf = d => d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  sensexCandleToday = sxLast && istDayOf(new Date(sxLast.t * 1000)) === istDayOf(new Date()) ? sxLast.c : null;
+  if (sx) live['^BSESN'] = withSensexConflict(sx);
+
   const analyzeSym = sym => {
-    const a = ForecastEngine.analyze(history[sym], live[sym] ? { price: live[sym].price, pct: live[sym].pct } : {});
+    const a = ForecastEngine.analyze(history[sym], live[sym] ? { price: live[sym].price, pct: live[sym].pct } : {},
+      { trustLiveClose: sym !== '^BSESN' });
     if (!a) return null;
     a.pts = live[sym] ? live[sym].pts : null;
     a.isLiveQuote = !!live[sym];
@@ -490,18 +511,18 @@ function buildAnalysisText(d, lang) {
   const hit = n.hitRate ? `${n.hitRate.pct}% (${n.hitRate.tested} sessions)` : '--';
   if (lang === 'hi') {
     return `${header} · Rule-based analysis (daily candles, ${n.basedOn} tak)\n\n` +
-      `NIFTY 50 ₹${fmtINR(n.current)} (${fmtPct(n.dayPct)}) · SENSEX ₹${fmtINR(s.current)} (${fmtPct(s.dayPct)})\n` +
+      `NIFTY 50 ${fmtINR(n.current)} (${fmtPct(n.dayPct)}) · SENSEX ${fmtINR(s.current)} (${fmtPct(s.dayPct)})\n` +
       `Nifty bias: ${n.bias} — ${n.bull} bullish aur ${n.bear} bearish signals.\n\n` +
       `NIFTY SIGNALS:\n${sigLines}\n\n` +
-      `${when} ka expected range (±1 ATR): ₹${fmtINR(n.downside, 0)} – ₹${fmtINR(n.upside, 0)}  (ATR ${fmtINR(n.atr, 0)} = ${n.atrPct.toFixed(2)}%)\n` +
+      `${when} ka expected range (±1 ATR): ${fmtINR(n.downside, 0)} – ${fmtINR(n.upside, 0)}  (ATR ${fmtINR(n.atr, 0)} = ${n.atrPct.toFixed(2)}%)\n` +
       `Pichhle 60 sessions mein ye range ${hit} baar hold hua.\n\n` +
       `Note: Ye formulas par based hai (ATR, pivots, moving averages, RSI) — koi AI prediction nahi.`;
   }
   return `${header} · Rule-based analysis (daily candles up to ${n.basedOn})\n\n` +
-    `NIFTY 50 ₹${fmtINR(n.current)} (${fmtPct(n.dayPct)}) · SENSEX ₹${fmtINR(s.current)} (${fmtPct(s.dayPct)})\n` +
+    `NIFTY 50 ${fmtINR(n.current)} (${fmtPct(n.dayPct)}) · SENSEX ${fmtINR(s.current)} (${fmtPct(s.dayPct)})\n` +
     `Nifty bias: ${n.bias} — ${n.bull} bullish vs ${n.bear} bearish signals.\n\n` +
     `NIFTY SIGNALS:\n${sigLines}\n\n` +
-    `Expected range for ${when} (±1 ATR): ₹${fmtINR(n.downside, 0)} – ₹${fmtINR(n.upside, 0)}  (ATR ${fmtINR(n.atr, 0)} = ${n.atrPct.toFixed(2)}%)\n` +
+    `Expected range for ${when} (±1 ATR): ${fmtINR(n.downside, 0)} – ${fmtINR(n.upside, 0)}  (ATR ${fmtINR(n.atr, 0)} = ${n.atrPct.toFixed(2)}%)\n` +
     `Over the last 60 sessions this range held ${hit}.\n\n` +
     `Note: computed from standard formulas (ATR, pivots, moving averages, RSI) — not an AI prediction.`;
 }
@@ -526,7 +547,7 @@ function generateStrategyText(d, risk, lang) {
       short: `Below S1 ${r0(p.s1)} → target S2 ${r0(p.s2)}, stop ${r0(p.s1 + a)} (1 ATR)`
     };
   }
-  const head = `📊 LEVEL-BASED PLAN (${risk.toUpperCase()}) · NIFTY 50 CMP ₹${fmtINR(n.current, 1)}\n` +
+  const head = `📊 LEVEL-BASED PLAN (${risk.toUpperCase()}) · NIFTY 50 CMP ${fmtINR(n.current, 1)}\n` +
     `Pivot ${r0(p.p)} · R1 ${r0(p.r1)} · R2 ${r0(p.r2)} · S1 ${r0(p.s1)} · S2 ${r0(p.s2)} · ATR ${r0(a)}\n\n`;
   if (lang === 'hi') {
     return head + `🟢 LONG: ${lines.long}\n🔴 SHORT: ${lines.short}\n\n⚠️ Ye levels formula se bane hain, signal nahi. News par market reverse ho sakta hai — SL zaroor lagayein.`;
@@ -554,14 +575,14 @@ function changeHtml(pts, pct) {
 }
 
 function fillCard(prefix, a, opts = {}) {
-  const money = opts.money || (v => `₹${fmtINR(v, 0)}`);
+  const money = opts.money || (v => fmtINR(v, 0)); // indices are points, not rupees
   const set = (id, v) => { const el = document.getElementById(prefix + id); if (el) el.textContent = v; };
   const cur = document.getElementById(opts.currentId || `${prefix}-current`);
   if (!a) {
     if (cur) cur.textContent = 'Current: data unavailable';
     return;
   }
-  if (cur) cur.innerHTML = `${a.isLiveQuote ? 'Current' : 'Last close'}: ${opts.currentText || '₹' + fmtINR(a.current)} ${changeHtml(a.pts, a.dayPct)} ${freshnessNote(a.quote)}`;
+  if (cur) cur.innerHTML = `${a.isLiveQuote ? 'Current' : 'Last close'}: ${opts.currentText || fmtINR(a.current)} ${changeHtml(a.pts, a.dayPct)} ${freshnessNote(a.quote)}`;
   set(opts.up || '-up', money(a.upside));
   set(opts.dn || '-dn', money(a.downside));
   set(opts.upPct || '-up-pct', `+${a.atrPct.toFixed(2)}%`);
@@ -609,7 +630,7 @@ function populateForecast(data) {
   document.getElementById('stat-bull').textContent = `${n.bull + s.bull}/${n.signals.length + s.signals.length}`;
   document.getElementById('stat-bear').textContent = `${n.bear + s.bear}/${n.signals.length + s.signals.length}`;
   document.getElementById('stat-global').textContent = data.majorsTotal ? `${data.majorsUp}/${data.majorsTotal}` : '--';
-  document.getElementById('stat-news').textContent = data.news.length || '--';
+  document.getElementById('stat-news').textContent = String(data.news.length);
 
   // Sector performance
   const sectors = data.global_markets.filter(g => g.country === 'SECTOR');
@@ -696,10 +717,12 @@ async function updateLiveQuotesOnly() {
 }
 
 function applyLiveQuotesUpdate(liveDataArray) {
-  parseAllQuotes(liveDataArray).forEach(parsed => {
+  parseAllQuotes(liveDataArray).forEach(item => {
+    let parsed = item;
     const sym = parsed.sym;
 
     if (sym === '^BSESN') {
+      parsed = withSensexConflict(parsed);
       const sc = parsed.price;
       const sPts = parsed.pts;
       const sPct = parsed.pct;
@@ -708,7 +731,7 @@ function applyLiveQuotesUpdate(liveDataArray) {
       if (sEl) {
         const sFormatted = sc.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const sSign = sIsUp ? '▲ +' : '▼ -';
-        sEl.innerHTML = `Current: ₹${sFormatted} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${sIsUp ? 'green' : 'red'})">${sSign}${Math.abs(sPts).toFixed(2)} (${sIsUp ? '+' : ''}${sPct.toFixed(2)}%)</span> ${freshnessNote(parsed)}`;
+        sEl.innerHTML = `Current: ${sFormatted} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${sIsUp ? 'green' : 'red'})">${sSign}${Math.abs(sPts).toFixed(2)} (${sIsUp ? '+' : ''}${sPct.toFixed(2)}%)</span> ${freshnessNote(parsed)}`;
         if (lastKnownSensexPrice !== null && lastKnownSensexPrice !== sc) {
           sEl.classList.remove('price-flash-up', 'price-flash-dn');
           void sEl.offsetWidth; // Force reflow
@@ -731,7 +754,7 @@ function applyLiveQuotesUpdate(liveDataArray) {
       if (nEl) {
         const nFormatted = nc.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const nSign = nIsUp ? '▲ +' : '▼ -';
-        nEl.innerHTML = `Current: ₹${nFormatted} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${nIsUp ? 'green' : 'red'})">${nSign}${Math.abs(nPts).toFixed(2)} (${nIsUp ? '+' : ''}${nPct.toFixed(2)}%)</span> ${freshnessNote(parsed)}`;
+        nEl.innerHTML = `Current: ${nFormatted} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${nIsUp ? 'green' : 'red'})">${nSign}${Math.abs(nPts).toFixed(2)} (${nIsUp ? '+' : ''}${nPct.toFixed(2)}%)</span> ${freshnessNote(parsed)}`;
         if (lastKnownNiftyPrice !== null && lastKnownNiftyPrice !== nc) {
           nEl.classList.remove('price-flash-up', 'price-flash-dn');
           void nEl.offsetWidth; // Force reflow
@@ -885,8 +908,8 @@ function updateMarketStatus() {
   if (!isWeekday) {
     el.className = 'mkt-status closed';
     el.innerHTML = '🔴 WEEKEND';
-    cdEl.textContent = 'MON';
-    cdLabel.textContent = 'Opens Monday';
+    cdEl.textContent = 'MON 9:15';
+    cdLabel.textContent = 'Next session opens';
     return;
   }
 
@@ -911,8 +934,9 @@ function updateMarketStatus() {
   } else {
     el.className = 'mkt-status closed';
     el.innerHTML = '🔴 CLOSED';
-    cdEl.textContent = 'TMW';
-    cdLabel.textContent = 'Opens Tomorrow';
+    const next = day === 5 ? 'MON' : ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][day + 1];
+    cdEl.textContent = `${next} 9:15`;
+    cdLabel.textContent = 'Next session opens';
   }
 }
 setInterval(updateMarketStatus, 10000);
@@ -959,6 +983,7 @@ function initTVChart(sym) {
     "autosize": true,
     "symbol": symbol,
     "interval": "D",
+    "range": "12M",
     "timezone": "Asia/Kolkata",
     "theme": isDark ? "dark" : "light",
     "style": "1",
@@ -1021,7 +1046,7 @@ function mapToTVSymbol(sym) {
   if (sym.endsWith('.NS')) return 'NSE:' + sym.replace('.NS', '');
   if (sym.endsWith('.BO')) return 'BSE:' + sym.replace('.BO', '');
   if (sym.includes(':')) return sym;
-  return 'NSE:' + sym;
+  return sym.replace(/[^A-Za-z0-9._-]/g, '');
 }
 
 let searchDebounce = null;
@@ -1052,7 +1077,9 @@ async function searchStock() {
       try {
         const searchData = await apiJSON(`/api/search?q=${encodeURIComponent(q)}&_t=${timestamp}`);
         if (searchData.quotes && searchData.quotes.length > 0) {
-          matches = searchData.quotes.filter(q => q.quoteType === 'EQUITY' || q.quoteType === 'INDEX').slice(0, 5);
+          const indian = x => /\.(NS|BO)$/.test(x.symbol || '') || ['^NSEI', '^BSESN', '^NSEBANK'].includes(x.symbol);
+          matches = searchData.quotes.filter(q => q.quoteType === 'EQUITY' || q.quoteType === 'INDEX')
+            .sort((a, b) => indian(b) - indian(a)).slice(0, 5);
         }
       } catch (apiErr) {
         console.warn('Backend search API failed, falling back to local map:', apiErr);
@@ -1092,13 +1119,15 @@ async function searchStock() {
       const tvSymbol = mapToTVSymbol(sym);
 
       if (parsed && parsed.price) {
-        const price = parsed.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const cur = spark?.response?.[0]?.meta?.currency || (/\.(NS|BO)$/.test(sym) ? 'INR' : '');
+        const curSym = { INR: '₹', USD: '$', EUR: '€', GBP: '£', JPY: '¥', HKD: 'HK$' }[cur] ?? (cur ? cur + ' ' : '');
+        const price = curSym + parsed.price.toLocaleString(cur === 'INR' ? 'en-IN' : 'en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const change = parsed.pct.toFixed(2);
         const isUp = parsed.pct >= 0;
         html += `<div class="search-result-item" style="cursor:pointer" onclick="document.getElementById('stock-search').value=''; document.getElementById('search-results').classList.remove('show'); initTVChart('${tvSymbol}'); window.scrollTo({top: document.getElementById('tv-chart').offsetTop - 100, behavior: 'smooth'});">
           <div class="sr-name">${escapeHTML(name)} <span style="font-size:10px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
           <div class="sr-row">
-            <span class="sr-price">₹${price}</span>
+            <span class="sr-price">${escapeHTML(price)}</span>
             <span class="sr-change" style="color:var(--${isUp ? 'green' : 'red'})">${isUp ? '▲ +' : '▼ -'}${Math.abs(change)}%</span>
           </div>
           <div class="sr-detail">Click to view TradingView chart</div>
@@ -1404,7 +1433,9 @@ function ipoNameCell(item) {
 }
 
 function ipoGroups(data) {
-  const gmp = data?.gmp || [];
+  const ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const afterBidClose = ist.getHours() >= 17;
+  const gmp = (data?.gmp || []).map(g => g.closingToday && afterBidClose ? { ...g, closingToday: false, status: 'Closed' } : g);
   const gmpNames = new Set(gmp.map(g => (g.name || '').toLowerCase()));
   return {
     open: gmp.filter(g => /open/i.test(g.status)),
@@ -1469,7 +1500,7 @@ function renderIpo() {
   let head, rows;
   // Profit / loss for one lot if it lists at (issue price + GMP)
   const lotPL = i => (i.lot && i.gmp !== null && i.gmp !== undefined) ? Math.round(i.lot * i.gmp) : null;
-  const lotCell = i => i.lot ? `${Number(i.lot).toLocaleString('en-IN')} <span class="ipo-flat">sh</span>` : '—';
+  const lotCell = i => i.lot ? `<span>${Number(i.lot).toLocaleString('en-IN')} <span class="ipo-flat">sh</span></span>` : '—';
   const plCell = (pl, invest) => pl === null || pl === undefined ? '<span class="ipo-flat">—</span>'
     : `${ipoSigned(pl, '', '₹')}${pl < 0 ? ' <span class="ipo-neg" style="font-size:.85em">loss</span>' : ''}`;
 
@@ -1505,6 +1536,8 @@ function renderIpo() {
     rows = [...list].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9)).map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${lotCell(g)}</td><td class="num">${ipoRupee(g.minInvest)}</td><td class="num">${ipoSigned(g.gmp, '', '₹')}</td><td class="num">${ipoSigned(g.gmpPct, '%')}</td><td>${rangeCell(g)}</td><td class="num">${ipoRupee(g.estListing, 2)}</td><td class="num">${plCell(lotPL(g))}</td><td class="num">${escapeHTML(g.subscription || '—')}</td><td>${escapeHTML(g.allotmentDate || '—')}</td><td>${escapeHTML(g.listingDate || '—')}</td></tr>`);
   }
   body.innerHTML = `<table class="ipo-table"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+  const labels = [...body.querySelectorAll('thead th')].map(th => th.textContent.trim());
+  body.querySelectorAll('tbody tr').forEach(tr => [...tr.children].forEach((td, i) => { td.dataset.label = labels[i] || ''; }));
 }
 
 document.addEventListener('DOMContentLoaded', () => {

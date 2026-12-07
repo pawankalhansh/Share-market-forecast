@@ -88,7 +88,8 @@
     if (completed.length < 30) return null;
     // After the close, trust the live quote over the daily candle's close: Yahoo's daily candle for Indian
     // indices sometimes stores a VWAP instead of the official closing value (seen on ^BSESN).
-    if (!sessionOpen && lastIsToday && Number.isFinite(live.price)) {
+    // opts.trustLiveClose === false: the live feed itself is suspect after the close (Sensex), keep the candle.
+    if (!sessionOpen && lastIsToday && Number.isFinite(live.price) && opts.trustLiveClose !== false) {
       const k = completed[completed.length - 1];
       completed = completed.slice(0, -1).concat({ ...k, c: live.price, h: Math.max(k.h, live.price), l: Math.min(k.l, live.price) });
     }

@@ -1773,3 +1773,74 @@ a.ipo-name:hover { color: var(--blue); }
   transition: opacity 0.2s;
 }
 .pf-analyze-btn:hover { opacity: 0.9; box-shadow: 0 0 20px rgba(0, 240, 255, 0.4); }
+
+/* ═══════════════════════════════════════════
+   Audit fixes (layout, fonts, mobile)
+   ═══════════════════════════════════════════ */
+:root {
+  --head: var(--mono);   /* was referenced by toolkit cards but never defined */
+  --cyan: #38bdf8;
+}
+
+h1.logo-text { margin: 0; font-weight: 400; line-height: 1.1; }
+
+/* Form controls inherit the site fonts instead of falling back to Arial / Times */
+button, input, select, textarea { font-family: inherit; }
+
+/* One content width for every section (same as .main's inner width) */
+.toolkit-grid,
+.ai-panel {
+  width: calc(100% - 56px);
+  max-width: 1544px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.ai-panel { margin-bottom: 20px; }
+.stats-row { margin-bottom: 20px; }
+
+/* Calendar card: size to its events instead of stretching to the row height */
+.main > .panel:has(#eco-calendar) { align-self: start; }
+
+/* Grid children may shrink below their content width (stops sideways scrolling) */
+.main > *, .sidebar > *, .sidebar .panel { min-width: 0; }
+.sidebar .panel { overflow-x: auto; }
+
+@media (max-width: 900px) {
+  .toolkit-grid, .ai-panel { width: calc(100% - 36px); }
+}
+
+@media (max-width: 760px) {
+  .main { grid-template-columns: minmax(0, 1fr); }
+
+  /* Compact header: it is not sticky on phones, so it no longer covers a fifth of the screen */
+  header { position: static; padding: 12px 16px; gap: 10px; }
+  .logo-text { font-size: 22px; }
+  .logo-sub { letter-spacing: 1.5px; }
+
+  /* Forecast boxes side by side */
+  .forecast-row { grid-template-columns: 1fr 1fr !important; }
+
+  /* Global markets table fits the screen */
+  .markets-table th, .markets-table td { padding-left: 6px; padding-right: 6px; }
+  .market-name { white-space: nowrap; }
+
+  /* Bigger tap targets */
+  .quick-refresh-btn, .theme-btn, .ipo-seg button, .ipo-refresh, .pf-btn, select { min-height: 40px; }
+  .ipo-tab { padding: 14px 12px; }
+  .sip-range::-webkit-slider-thumb { height: 24px; width: 24px; margin-top: -9px; }
+  .sip-range::-moz-range-thumb { height: 24px; width: 24px; }
+
+  /* Floating chat button: smaller, and leave room so it does not cover the last rows */
+  .chat-fab { width: 44px; height: 44px; font-size: 20px; bottom: 16px; right: 16px; }
+  body { padding-bottom: 64px; }
+
+  /* IPO table → one card per IPO, every column labelled */
+  .ipo-table { min-width: 0; }
+  .ipo-table thead { display: none; }
+  .ipo-table, .ipo-table tbody, .ipo-table tr, .ipo-table td { display: block; width: 100%; }
+  .ipo-table tr { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .ipo-table td { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border: none; white-space: normal; text-align: right; }
+  .ipo-table td::before { content: attr(data-label); font-size: 9px; letter-spacing: 1px; color: var(--text-muted); text-transform: uppercase; text-align: left; flex-shrink: 0; }
+  .ipo-table td:first-child { display: block; text-align: left; padding-bottom: 6px; }
+  .ipo-table td:first-child::before { display: none; }
+}

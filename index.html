@@ -22,13 +22,13 @@
     <div class="logo">
       <div class="logo-icon">📡</div>
       <div>
-        <div class="logo-text">SHARE MARKET FORECAST</div>
+        <h1 class="logo-text">SHARE MARKET FORECAST</h1>
         <div class="logo-sub">Indian Market Outlook, Levels &amp; IPO GMP</div>
       </div>
     </div>
     <div class="header-right">
       <div class="search-wrap">
-        <input class="search-input" id="stock-search" type="text" placeholder="🔍 Search Stock..."
+        <input class="search-input" id="stock-search" aria-label="Search stocks" type="text" placeholder="🔍 Search Stock..."
           autocomplete="off" oninput="onSearchInput()" onkeydown="if(event.key==='Enter')searchStock()">
         <div class="search-results" id="search-results"></div>
       </div>
@@ -56,7 +56,7 @@
 
     <div class="panel forecast-card" id="sensex-panel">
       <div class="panel-header">
-        <div class="panel-title">
+        <div class="panel-title" role="heading" aria-level="2">
           <span class="dot" style="background:var(--amber)"></span>
           BSE SENSEX — OUTLOOK
         </div>
@@ -106,7 +106,7 @@
 
     <div class="panel forecast-card" id="nifty-panel">
       <div class="panel-header">
-        <div class="panel-title">
+        <div class="panel-title" role="heading" aria-level="2">
           <span class="dot" style="background:var(--blue)"></span>
           NSE NIFTY 50 — OUTLOOK
         </div>
@@ -160,7 +160,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title"><span class="dot"></span>MARKET SENTIMENT</div>
+          <div class="panel-title" role="heading" aria-level="2"><span class="dot"></span>MARKET SENTIMENT</div>
           <div class="tag" id="sent-tag">NEUTRAL</div>
         </div>
         <div class="sentiment-box">
@@ -189,7 +189,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title"><span class="dot" style="background:var(--purple)"></span>GLOBAL MARKETS STATUS</div>
+          <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--purple)"></span>GLOBAL MARKETS STATUS</div>
         </div>
         <table class="markets-table" id="markets-table">
           <thead>
@@ -212,7 +212,7 @@
 
       <div class="panel">
         <div class="panel-header">
-          <div class="panel-title"><span class="dot" style="background:var(--blue)"></span>SECTOR PERFORMANCE</div>
+          <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--blue)"></span>SECTOR PERFORMANCE</div>
           <div class="tag bull">LIVE</div>
         </div>
         <div id="sector-body" style="padding: 16px; display:flex; flex-direction:column; gap:12px;">
@@ -227,7 +227,7 @@
     <!-- Economic Calendar -->
     <div class="panel" style="margin-top:0">
       <div class="panel-header">
-        <div class="panel-title"><span class="dot" style="background:var(--amber)"></span>ECONOMIC CALENDAR</div>
+        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>ECONOMIC CALENDAR</div>
         <div class="tag">UPCOMING</div>
       </div>
       <div id="eco-calendar">
@@ -235,78 +235,6 @@
       </div>
     </div>
 
-  </div>
-
-  <div class="toolkit-grid">
-    <!-- SIP Calculator -->
-    <div class="tk-card">
-      <div class="tk-title">🧮 SIP WEALTH CALCULATOR</div>
-      
-      <div class="sip-group">
-        <div class="sip-label">
-          <span>Monthly Investment</span>
-          <span class="sip-val" id="sip-amt-val">₹5,000</span>
-        </div>
-        <input type="range" id="sip-amt" class="sip-range" min="500" max="100000" step="500" value="5000" oninput="calcSIP()">
-      </div>
-
-      <div class="sip-group">
-        <div class="sip-label">
-          <span>Expected Return (p.a)</span>
-          <span class="sip-val" id="sip-ret-val">12%</span>
-        </div>
-        <input type="range" id="sip-ret" class="sip-range" min="5" max="30" step="1" value="12" oninput="calcSIP()">
-      </div>
-
-      <div class="sip-group">
-        <div class="sip-label">
-          <span>Time Period (Years)</span>
-          <span class="sip-val" id="sip-yr-val">10 Yrs</span>
-        </div>
-        <input type="range" id="sip-yr" class="sip-range" min="1" max="40" step="1" value="10" oninput="calcSIP()">
-      </div>
-
-      <div class="sip-result">
-        <div style="font-size:10px;color:var(--text-muted);font-family:var(--mono)">ESTIMATED FUTURE WEALTH</div>
-        <div class="sip-result-val" id="sip-total">₹11,61,695</div>
-        <div style="font-size:11px;color:var(--text-dim);font-family:var(--mono)">
-          Invested: <span id="sip-invested" style="color:var(--text)">₹6,00,000</span> | 
-          Est. Returns: <span id="sip-gains" style="color:var(--green)">₹5,61,695</span>
-        </div>
-      </div>
-    </div>
-
-    <!-- Portfolio Tracker -->
-    <div class="tk-card">
-      <div class="tk-title">💼 PORTFOLIO TRACKER</div>
-      
-      <div class="pf-input-row">
-        <input type="text" id="pf-sym" class="pf-input pf-sym" placeholder="Symbol (e.g. RELIANCE)" autocomplete="off" onkeydown="if(event.key==='Enter')document.getElementById('pf-qty').focus()">
-        <input type="number" id="pf-qty" class="pf-input pf-qty" placeholder="Qty" onkeydown="if(event.key==='Enter')document.getElementById('pf-price').focus()">
-        <input type="number" id="pf-price" class="pf-input pf-price" placeholder="Price" onkeydown="if(event.key==='Enter')addPfItem()">
-        <button class="pf-btn" onclick="addPfItem()">ADD</button>
-      </div>
-
-      <div style="max-height:180px; overflow-y:auto; scrollbar-width:thin">
-        <table class="pf-table">
-          <thead>
-            <tr>
-              <th>Stock</th>
-              <th>Qty</th>
-              <th>Avg</th>
-              <th>LTP</th>
-              <th>P&L</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody id="pf-tbody">
-            <tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Add stocks to track portfolio</td></tr>
-          </tbody>
-        </table>
-      </div>
-
-      <button class="pf-analyze-btn" onclick="analyzePortfolio()">✨ AI ANALYZE PORTFOLIO</button>
-    </div>
   </div>
 
   <div class="stats-row">
@@ -339,7 +267,7 @@
 
   <div class="panel ai-panel">
     <div class="panel-header">
-      <div class="panel-title"><span class="dot" style="background:var(--green)"></span>SHARE MARKET OUTLOOK ENGINE —
+      <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--green)"></span>SHARE MARKET OUTLOOK ENGINE —
         RULE-BASED (ATR · PIVOTS · DMA · RSI)</div>
       <div style="display:flex;gap:8px;align-items:center">
         <div class="tag">v3.0</div>
@@ -409,14 +337,14 @@ How the outlook is built (no AI, no randomness):
           <label style="color:var(--text-muted);font-family:var(--mono);font-size:12px;cursor:pointer;display:flex;align-items:center;gap:6px">
             <input type="checkbox" id="liveToggle" checked onchange="handleLiveToggleChange()"> ⚡ Live Auto-Update (15s)
           </label>
-          <select id="risk-mode" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:11px;outline:none;cursor:pointer">
+          <select id="risk-mode" aria-label="Trading style" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:11px;outline:none;cursor:pointer">
             <option value="intraday">⚡ Intraday</option>
             <option value="swing" selected>🌊 Swing</option>
             <option value="beginner">🛡️ Beginner</option>
           </select>
-          <select id="lang-toggle" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:11px;outline:none;cursor:pointer">
-            <option value="en" selected>🇺🇸 English</option>
-            <option value="hi">🇮🇳 Hinglish</option>
+          <select id="lang-toggle" aria-label="Language" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:11px;outline:none;cursor:pointer">
+            <option value="en" selected>English</option>
+            <option value="hi">Hinglish</option>
           </select>
         </div>
         <div style="display:flex; gap:10px; width:100%">
@@ -438,26 +366,96 @@ How the outlook is built (no AI, no randomness):
     </div>
   </div>
 
+  <div class="toolkit-grid">
+    <!-- SIP Calculator -->
+    <div class="tk-card">
+      <div class="tk-title" role="heading" aria-level="2">🧮 SIP WEALTH CALCULATOR</div>
+      
+      <div class="sip-group">
+        <div class="sip-label">
+          <span>Monthly Investment</span>
+          <span class="sip-val" id="sip-amt-val">₹5,000</span>
+        </div>
+        <input type="range" id="sip-amt" aria-label="Monthly SIP amount" class="sip-range" min="500" max="100000" step="500" value="5000" oninput="calcSIP()">
+      </div>
+
+      <div class="sip-group">
+        <div class="sip-label">
+          <span>Expected Return (p.a)</span>
+          <span class="sip-val" id="sip-ret-val">12%</span>
+        </div>
+        <input type="range" id="sip-ret" aria-label="Expected annual return" class="sip-range" min="5" max="30" step="1" value="12" oninput="calcSIP()">
+      </div>
+
+      <div class="sip-group">
+        <div class="sip-label">
+          <span>Time Period (Years)</span>
+          <span class="sip-val" id="sip-yr-val">10 Yrs</span>
+        </div>
+        <input type="range" id="sip-yr" aria-label="Time period in years" class="sip-range" min="1" max="40" step="1" value="10" oninput="calcSIP()">
+      </div>
+
+      <div class="sip-result">
+        <div style="font-size:10px;color:var(--text-muted);font-family:var(--mono)">ESTIMATED FUTURE WEALTH</div>
+        <div class="sip-result-val" id="sip-total">₹11,61,695</div>
+        <div style="font-size:11px;color:var(--text-dim);font-family:var(--mono)">
+          Invested: <span id="sip-invested" style="color:var(--text)">₹6,00,000</span> | 
+          Est. Returns: <span id="sip-gains" style="color:var(--green)">₹5,61,695</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Portfolio Tracker -->
+    <div class="tk-card">
+      <div class="tk-title" role="heading" aria-level="2">💼 PORTFOLIO TRACKER</div>
+      
+      <div class="pf-input-row">
+        <input type="text" id="pf-sym" aria-label="Stock symbol" class="pf-input pf-sym" placeholder="Symbol (e.g. RELIANCE)" autocomplete="off" onkeydown="if(event.key==='Enter')document.getElementById('pf-qty').focus()">
+        <input type="number" id="pf-qty" aria-label="Quantity" class="pf-input pf-qty" placeholder="Qty" onkeydown="if(event.key==='Enter')document.getElementById('pf-price').focus()">
+        <input type="number" id="pf-price" aria-label="Buy price" class="pf-input pf-price" placeholder="Price" onkeydown="if(event.key==='Enter')addPfItem()">
+        <button class="pf-btn" onclick="addPfItem()">ADD</button>
+      </div>
+
+      <div style="max-height:180px; overflow-y:auto; scrollbar-width:thin">
+        <table class="pf-table">
+          <thead>
+            <tr>
+              <th>Stock</th>
+              <th>Qty</th>
+              <th>Avg</th>
+              <th>LTP</th>
+              <th>P&L</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="pf-tbody">
+            <tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Add stocks to track portfolio</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <button class="pf-analyze-btn" onclick="analyzePortfolio()">✨ AI ANALYZE PORTFOLIO</button>
+    </div>
   </div>
 
   <!-- TradingView Chart -->
   <div class="panel chart-panel" style="margin:0 28px;max-width:1544px;margin:0 auto;padding:0 28px">
     <div class="panel-header">
-      <div class="panel-title"><span class="dot" style="background:var(--green)"></span>LIVE CHART</div>
+      <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--green)"></span>LIVE CHART</div>
       <div style="display:flex;gap:10px;align-items:center">
-        <select id="chart-symbol" onchange="initTVChart(this.value)" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-family:var(--mono);font-size:10px;letter-spacing:1px;cursor:pointer;outline:none;max-height:300px">
+        <select id="chart-symbol" aria-label="Chart symbol" onchange="initTVChart(this.value)" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-family:var(--mono);font-size:10px;letter-spacing:1px;cursor:pointer;outline:none;max-height:300px">
           <optgroup label="📊 INDIAN INDEX">
             <option value="BSE:SENSEX">SENSEX (BSE)</option>
             <option value="NSE:NIFTY">NIFTY 50 (NSE)</option>
             <option value="NSE:BANKNIFTY">BANK NIFTY (NSE)</option>
           </optgroup>
           <optgroup label="🌍 GLOBAL INDICES">
-            <option value="FOREXCOM:NSXUSD">🇺🇸 NASDAQ 100</option>
-            <option value="FOREXCOM:SPXUSD">🇺🇸 S&P 500</option>
-            <option value="FOREXCOM:DJI">🇺🇸 DOW JONES</option>
-            <option value="HSI:HSI">🇭🇰 HANG SENG</option>
-            <option value="FOREXCOM:UKXGBP">🇬🇧 FTSE 100</option>
-            <option value="FOREXCOM:GRXEUR">🇩🇪 DAX (GERMANY)</option>
+            <option value="FOREXCOM:NSXUSD">US · NASDAQ 100</option>
+            <option value="FOREXCOM:SPXUSD">US · S&P 500</option>
+            <option value="FOREXCOM:DJI">US · DOW JONES</option>
+            <option value="HSI:HSI">HK · HANG SENG</option>
+            <option value="FOREXCOM:UKXGBP">UK · FTSE 100</option>
+            <option value="FOREXCOM:GRXEUR">DE · DAX (GERMANY)</option>
           </optgroup>
           <optgroup label="🛢️ GLOBAL COMMODITIES">
             <option value="OANDA:XAUUSD">🌟 GOLD (Spot)</option>
@@ -545,7 +543,7 @@ How the outlook is built (no AI, no randomness):
   <div class="ipo-wrap">
     <div class="panel ipo-panel" id="ipo-panel">
       <div class="panel-header">
-        <div class="panel-title"><span class="dot" style="background:var(--amber)"></span>IPO DASHBOARD — GMP, OPEN, UPCOMING &amp; LISTINGS</div>
+        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>IPO DASHBOARD — GMP, OPEN, UPCOMING &amp; LISTINGS</div>
         <div style="display:flex;gap:8px;align-items:center">
           <span class="tag" id="ipo-status-tag">LOADING</span>
           <button class="ipo-refresh" onclick="loadIpoData(true)" title="Refresh IPO data">🔄</button>
@@ -592,7 +590,7 @@ How the outlook is built (no AI, no randomness):
       <!-- Generated dynamically by JS -->
     </div>
     <div class="chat-input-wrap">
-      <input class="chat-input" id="chat-input" placeholder="Ask about stocks..."
+      <input class="chat-input" id="chat-input" aria-label="Chat message" placeholder="Ask about stocks..."
         onkeydown="if(event.key==='Enter')sendChat()">
       <button class="chat-send" onclick="sendChat()">➤</button>
     </div>
