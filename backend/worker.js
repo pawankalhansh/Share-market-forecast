@@ -1,4 +1,5 @@
-import { IPO_SOURCE, IPO_PAGES, buildIpoData } from '../ipo-parser.js';
+import { IPO_PAGES, buildIpoData } from '../ipo-parser.js';
+import { NSE_ALL_INDICES, nseToSpark } from '../nse-indices.js';
 
 const YAHOO_SPARK_URL = 'https://query1.finance.yahoo.com/v7/finance/spark';
 const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
@@ -183,26 +184,6 @@ async function handleChat(request, env) {
 // close). NSE's public allIndices feed is the source of truth; results are returned in the same shape as the
 // Yahoo spark items so the frontend can overlay them. Edge-cached for 30s to keep load on NSE minimal.
 // ═══════════════════════════════════════════
-const NSE_ALL_INDICES = 'https://www.nseindia.com/api/allIndices';
-const NSE_TO_SYMBOL = {
-  'NIFTY 50': '^NSEI',
-  'NIFTY BANK': '^NSEBANK',
-  'NIFTY FINANCIAL SERVICES': 'NIFTY_FIN_SERVICE.NS',
-  'NIFTY IT': '^CNXIT',
-  'NIFTY AUTO': '^CNXAUTO',
-  'NIFTY PHARMA': '^CNXPHARMA',
-  'NIFTY MIDCAP 50': '^NSEMDCP50',
-  'INDIA VIX': '^INDIAVIX'
-};
-const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
-
-// "07-Dec-2026 15:40" (IST) → unix seconds
-function parseNseTime(text) {
-  const m = /^(\d{2})-([A-Za-z]{3})-(\d{4}) (\d{2}):(\d{2})/.exec(text || '');
-  if (!m || MONTHS[m[2]] === undefined) return null;
-  return Math.floor((Date.UTC(+m[3], MONTHS[m[2]], +m[1], +m[4], +m[5]) - 330 * 60 * 1000) / 1000);
-}
-
 async function handleIndiaIndices() {
   const response = await fetch(NSE_ALL_INDICES, {
     headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36', 'Accept': 'application/json' },
@@ -210,22 +191,7 @@ async function handleIndiaIndices() {
   });
   if (!response.ok) return jsonResponse({ error: `NSE request failed: ${response.status}` }, 502);
   const data = await response.json();
-  const time = parseNseTime(data.timestamp);
-  const result = (data.data || [])
-    .filter(x => NSE_TO_SYMBOL[x.index] && Number.isFinite(x.last))
-    .map(x => ({
-      symbol: NSE_TO_SYMBOL[x.index],
-      source: 'NSE',
-      response: [{
-        meta: {
-          regularMarketPrice: x.last,
-          regularMarketChange: x.variation,
-          regularMarketChangePercent: x.percentChange,
-          chartPreviousClose: x.previousClose,
-          regularMarketTime: time
-        }
-      }]
-    }));
+  const result = nseToSpark(data);
   return jsonResponse({ result, source: 'nse', timestamp: data.timestamp });
 }
 
@@ -296,7 +262,7 @@ async function fetchText(url) {
 
 async function handleIpo(request, ctx) {
   const cache = caches.default;
-  const cacheKey = new Request('https://cache.internal/api/ipo/v1');
+  const cacheKey = new Request('https://cache.internal/api/ipo/v2');
   const fresh = new URL(request.url).searchParams.get('fresh') === '1';
   if (!fresh) {
     const hit = await cache.match(cacheKey);
@@ -311,9 +277,9 @@ async function handleIpo(request, ctx) {
     try { return [key, await fetchText(url)]; } catch { return [key, '']; }
   }));
   const pages = Object.fromEntries(entries);
-  if (!pages.gmp && !pages.upcoming) return jsonResponse({ error: 'IPO sources unavailable right now.' }, 502);
+  if (!pages.ig && !pages.gmp && !pages.upcoming) return jsonResponse({ error: 'IPO sources unavailable right now.' }, 502);
 
-  const data = { ...buildIpoData(pages), source: IPO_SOURCE, fetchedAt: new Date().toISOString() };
+  const data = { ...buildIpoData(pages), fetchedAt: new Date().toISOString() };
   const res = new Response(JSON.stringify(data), {
     headers: { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': `public, max-age=${IPO_CACHE_SECONDS}` }
   });

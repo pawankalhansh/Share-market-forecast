@@ -1,9 +1,13 @@
 // Shared IPO parser: used by the Cloudflare Worker (backend/worker.js) and by the
 // page itself as a fallback when the Worker can't be reached.
-// Source: ipowatch.in public pages (allowed by its robots.txt). GMP is unofficial.
+// Sources: investorgain.com and ipowatch.in public pages (both allowed by their robots.txt). GMP is unofficial.
 
 export const IPO_SOURCE = 'https://ipowatch.in';
+export const IG_SOURCE = 'https://www.investorgain.com';
 export const IPO_PAGES = {
+  // investorgain: primary for GMP / open / upcoming / closed (correct lot sizes, subscription, allotment & listing dates)
+  ig: `${IG_SOURCE}/report/live-ipo-gmp/331/`,
+  // IPOWatch: latest listings, and full fallback if investorgain is unavailable
   gmp: `${IPO_SOURCE}/ipo-grey-market-premium-latest-ipo-gmp/`,
   upcoming: `${IPO_SOURCE}/upcoming-ipo-list/`,
   sme: `${IPO_SOURCE}/upcoming-sme-ipo-list/`
@@ -26,16 +30,17 @@ function cellText(html) {
 }
 
 // Returns [{ headers: [...], rows: [{ cells: [...], href }] }]
-function parseHtmlTables(html) {
+function parseHtmlTables(html, base = IPO_SOURCE) {
   const tables = [];
   for (const table of html.match(/<table[\s\S]*?<\/table>/gi) || []) {
     const rows = table.match(/<tr[\s\S]*?<\/tr>/gi) || [];
     if (rows.length < 2) continue;
-    const cellsOf = row => (row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || []).map(cellText);
+    const rawOf = row => row.match(/<t[dh][^>]*>[\s\S]*?<\/t[dh]>/gi) || [];
+    const cellsOf = row => rawOf(row).map(cellText);
     const headers = cellsOf(rows[0]).map(h => h.toLowerCase());
     const body = rows.slice(1).map(row => {
       const href = (row.match(/href="([^"]+)"/i) || [])[1] || '';
-      return { cells: cellsOf(row), href: href.startsWith('/') ? IPO_SOURCE + href : href };
+      return { cells: cellsOf(row), raw: rawOf(row), href: href.startsWith('/') ? base + href : href };
     }).filter(r => r.cells.length >= 3 && r.cells[0]);
     tables.push({ headers, rows: body });
   }
@@ -71,6 +76,75 @@ function normName(name) {
 function segmentOf(type) {
   const t = String(type || '').toLowerCase();
   return /sme|emerge/.test(t) ? 'SME' : 'Mainboard';
+}
+
+// ── investorgain live GMP report ──────────────────────────────────────────
+// Name cell: <a>Company</a> + badges like "IPO"/"NSE SME"/"BSE SME" and status "U" | "O" | "CT" | "C" | "ALLOTTED".
+// GMP cell: "₹8.5 (4.75%) 8.50 ↓ / 8.50 ↑" (current, %, day low / high) or "₹-- (-%)" when not quoted.
+function igStatus(badges) {
+  if (badges.includes('ALLOTTED')) return 'Allotted';
+  if (badges.includes('CT')) return 'Open';
+  if (badges.includes('O')) return 'Open';
+  if (badges.includes('C')) return 'Closed';
+  if (badges.includes('U')) return 'Upcoming';
+  return '';
+}
+
+export function parseInvestorgain(html) {
+  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'gmp') > -1 && col(t.headers, 'lot') > -1);
+  if (!table) return [];
+  const h = table.headers;
+  const i = {
+    name: col(h, 'name'), gmp: col(h, 'gmp'), sub: col(h, 'sub'), price: col(h, 'price'), size: col(h, 'ipo size', 'size'),
+    lot: col(h, 'lot'), open: col(h, 'open'), close: col(h, 'close'), boa: col(h, 'boa'), listing: col(h, 'listing'), updated: col(h, 'updated')
+  };
+  const firstDate = text => (String(text || '').match(/\d{1,2}-[A-Za-z]{3}/) || [''])[0];
+  const out = [];
+  for (const r of table.rows) {
+    const raw = r.raw[i.name] || '';
+    const badges = (raw.match(/<span[^>]*class="[^"]*badge[^"]*"[^>]*>[\s\S]*?<\/span>/gi) || []).map(b => cellText(b).toUpperCase());
+    // Company name is the link text; if there is no link, drop the badge words from the cell text
+    const linkText = cellText((raw.match(/<a[^>]*>([\s\S]*?)<\/a>/i) || [])[1] || '');
+    const name = linkText || badges.reduce((t, b) => t.split(b).join(' '), cellText(raw)).replace(/\s+/g, ' ').trim();
+    const status = igStatus(badges);
+    if (!name || !status) continue; // skips repeated header rows inside the table
+    const gmpText = r.cells[i.gmp] || '';
+    const quoted = !/₹\s*--/.test(gmpText);
+    const g = quoted ? signedNum((gmpText.match(/₹\s*(-?[\d.,]+)/) || [])[1]) : null;
+    const pctM = gmpText.match(/\((-?[\d.]+)%\)/);
+    const range = gmpText.match(/([\d.]+)\s*↓\s*\/\s*([\d.]+)\s*↑/);
+    const price = num(r.cells[i.price]);
+    const lot = num(r.cells[i.lot]);
+    const sme = badges.some(b => /SME/i.test(b));
+    const sub = r.cells[i.sub];
+    out.push({
+      name,
+      url: r.href,
+      gmp: g,
+      gmpPct: quoted && pctM ? Number(pctM[1]) : null,
+      gmpLow: range ? Number(range[1]) : null,
+      gmpHigh: range ? Number(range[2]) : null,
+      trend: 'flat',
+      priceBand: price ? `₹${price}` : 'TBA',
+      priceHigh: price,
+      estListing: price && g !== null ? Math.round((price + g) * 100) / 100 : null,
+      lot: lot || null,
+      minInvest: lot && price ? Math.round(lot * price) : null,
+      subscription: sub && sub !== '-' ? sub : null,
+      issueSize: r.cells[i.size] || null,
+      openDate: firstDate(r.cells[i.open]),
+      closeDate: firstDate(r.cells[i.close]),
+      dates: [firstDate(r.cells[i.open]), firstDate(r.cells[i.close])].filter(Boolean).join(' – ') || 'TBA',
+      allotmentDate: firstDate(r.cells[i.boa]),
+      listingDate: firstDate(r.cells[i.listing]),
+      type: sme ? (badges.find(b => /SME/i.test(b)) || 'SME') : 'Mainboard',
+      segment: sme ? 'SME' : 'Mainboard',
+      status,
+      closingToday: badges.includes('CT'),
+      updated: r.cells[i.updated] || ''
+    });
+  }
+  return out;
 }
 
 export function buildIpoData(pages) {
@@ -161,5 +235,14 @@ export function buildIpoData(pages) {
     }
   }
 
-  return { gmp, upcoming, listings };
+  const ig = parseInvestorgain(pages.ig);
+  if (ig.length) {
+    return {
+      gmp: ig,
+      upcoming: ig.filter(x => x.status === 'Upcoming'),
+      listings,
+      sources: { gmp: 'investorgain', listings: listings.length ? 'ipowatch' : null }
+    };
+  }
+  return { gmp, upcoming, listings, sources: { gmp: gmp.length ? 'ipowatch' : null, listings: listings.length ? 'ipowatch' : null } };
 }

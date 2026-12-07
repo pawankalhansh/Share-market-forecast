@@ -166,8 +166,29 @@ const INDIAN_SYMBOLS = new Set(['^NSEI', '^BSESN', '^NSEBANK', 'NIFTY_FIN_SERVIC
 const DELAY_LIMIT_MIN = 20;
 const istDay = t => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
+// Yahoo's servers sometimes disagree after the close: the same symbol + timestamp comes back with two prices
+// (seen on ^BSESN: official close 84,478.13 vs BSE's VWAP 84,199.85). Count each value per timestamp across
+// refreshes and use the one seen most often, instead of flipping between them.
+const quoteVotes = new Map(); // `${sym}|${time}` → { counts: Map(price → { count, quote }), shown: price }
+function settleConflictingQuote(q) {
+  if (q.source === 'NSE' || !q.time) return q;
+  const key = `${q.sym}|${q.time}`;
+  if (!quoteVotes.has(key)) quoteVotes.set(key, { counts: new Map(), shown: q.price });
+  const v = quoteVotes.get(key);
+  const entry = v.counts.get(q.price) || { count: 0, quote: q };
+  entry.count++;
+  entry.quote = q;
+  v.counts.set(q.price, entry);
+  if (v.counts.size === 1) return q;
+  // Switch only when another value is seen strictly more often than the one on screen (no flip-flopping on ties)
+  const shownCount = v.counts.get(v.shown)?.count || 0;
+  const best = [...v.counts.entries()].sort((a, b) => b[1].count - a[1].count)[0];
+  if (best[1].count > shownCount) v.shown = best[0];
+  return { ...v.counts.get(v.shown).quote, conflicting: true };
+}
+
 function parseAllQuotes(items) {
-  const list = (items || []).map(parseSparkItem).filter(Boolean);
+  const list = (items || []).map(parseSparkItem).filter(Boolean).map(settleConflictingQuote);
   const now = Date.now() / 1000;
   const today = istDay(now);
   const nifty = list.find(q => q.sym === '^NSEI');
@@ -246,53 +267,69 @@ const globalsList = [
 // ═══════════════════════════════════════════
 // SINGLE FAST FETCH VIA PERSONAL PROXY (Spark API)
 // ═══════════════════════════════════════════
+async function fetchSparkViaProxies(symbols) {
+  const timestamp = Date.now();
+  const yahooUrl = `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${symbols.join(',')}&range=1d&interval=1m&_nocache=${timestamp}`;
+  for (const proxy of [`${LEGACY_PROXY}/?url=${encodeURIComponent(yahooUrl)}&_t=${timestamp}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(yahooUrl)}&_t=${timestamp}`]) {
+    try {
+      const res = await fetch(proxy, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.spark && data.spark.result) return data.spark.result;
+      }
+    } catch (e) {
+      console.warn('Proxy failed:', proxy);
+    }
+  }
+  return null;
+}
+
 async function fetchYahooQuotes() {
   const symbols = ['^NSEI', '^BSESN', '^DJI', '^GSPC', '^IXIC', '^N225', '^HSI', 'CL=F', 'GC=F', 'INR=X', '^NSEBANK', 'NIFTY_FIN_SERVICE.NS', '^CNXIT', '^CNXAUTO', '^NSEMDCP50', '^CNXPHARMA', '^INDIAVIX'];
-  const timestamp = Date.now();
 
   if (API_BASE) {
     try {
-      const data = await apiJSON(`/api/quotes?symbols=${encodeURIComponent(symbols.join(','))}&_t=${timestamp}`);
+      const data = await apiJSON(`/api/quotes?symbols=${encodeURIComponent(symbols.join(','))}&_t=${Date.now()}`);
       if (data.result && data.result.length) {
-        console.log('Live data fetched via backend API.');
+        // An older Worker may drop some symbols (e.g. ones containing "_"); fetch those through the proxy
+        const got = new Set(data.result.map(r => r.symbol));
+        const missing = symbols.filter(sym => !got.has(sym));
+        if (missing.length) {
+          const extra = await fetchSparkViaProxies(missing);
+          if (extra) return data.result.concat(extra);
+        }
         return data.result;
       }
     } catch (e) {
       console.warn('Backend quote API failed, trying fallback proxy:', e.message);
     }
   }
+  return fetchSparkViaProxies(symbols);
+}
 
-  // Spark API is lighter and generally bypasses strict Yahoo blocks
-  const yahooUrl = `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${symbols.join(',')}&range=1d&interval=1m&_nocache=${timestamp}`;
-
-  // Your Cloudflare Worker URL
-  const myProxy = `${LEGACY_PROXY}/?url=${encodeURIComponent(yahooUrl)}&_t=${timestamp}`;
-
-  // Fallback free proxy just in case
-  const backupProxy = `https://api.allorigins.win/raw?url=${encodeURIComponent(yahooUrl)}&_t=${timestamp}`;
-
-  for (const proxy of [myProxy, backupProxy]) {
-    try {
-      const res = await fetch(proxy, { cache: 'no-store' });
-      if (res.ok) {
-        const data = await res.json();
-        if (data && data.spark && data.spark.result) {
-          console.log("✅ Live Data Fetched Successfully!");
-          return data.spark.result;
-        }
-      }
-    } catch (e) {
-      console.warn("Proxy failed:", proxy);
-    }
+// Official NSE values: Worker first, then NSE's feed through the proxy (same converter, nse-indices.js)
+async function fetchNseIndices() {
+  try {
+    const d = await apiJSON('/api/india');
+    if (Array.isArray(d.result) && d.result.length) return d.result;
+  } catch (e) {
+    console.warn('NSE via Worker unavailable, trying proxy:', e.message);
   }
-  return null;
+  try {
+    const nse = await import(new URL('nse-indices.js', document.baseURI).href);
+    const res = await fetch(`${LEGACY_PROXY}/?url=${encodeURIComponent(nse.NSE_ALL_INDICES)}`, { cache: 'no-store' });
+    if (res.ok) return nse.nseToSpark(await res.json());
+  } catch (e) {
+    console.warn('NSE feed unavailable, using Yahoo only:', e.message);
+  }
+  return [];
 }
 
 // Yahoo for everything, then overlay official NSE values for NSE indices (Yahoo can be stale/mismatched there).
 async function fetchAllMarketData() {
   const [yahoo, nse] = await Promise.all([
     fetchYahooQuotes(),
-    apiJSON('/api/india').then(d => d.result || []).catch(e => { console.warn('NSE feed unavailable, using Yahoo only:', e.message); return []; })
+    fetchNseIndices()
   ]);
   if (!yahoo && !nse.length) return null;
   const merged = new Map((yahoo || []).map(item => [item.symbol, item]));
@@ -1279,18 +1316,25 @@ document.addEventListener('DOMContentLoaded', loadEconomicCalendar);
 const ipoState = { data: null, tab: 'open', segment: 'all', loading: false };
 
 async function fetchIpoDirect() {
-  // Fallback when the Worker is unreachable: fetch the source pages through a public CORS proxy
+  // Fallback when the Worker's /api/ipo is unavailable: fetch the source pages through a proxy
   // and parse them with the same shared parser the Worker uses.
   const parser = await import(new URL('ipo-parser.js', document.baseURI).href);
-  const entries = await Promise.all(Object.entries(parser.IPO_PAGES).map(async ([key, url]) => {
-    try {
-      const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`, { cache: 'no-store' });
-      return [key, res.ok ? await res.text() : ''];
-    } catch { return [key, '']; }
-  }));
+  const fetchPage = async url => {
+    for (const proxy of [`${LEGACY_PROXY}/?url=${encodeURIComponent(url)}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`]) {
+      try {
+        const res = await fetch(proxy, { cache: 'no-store' });
+        if (res.ok) {
+          const text = await res.text();
+          if (text.includes('<table')) return text;
+        }
+      } catch { /* try next proxy */ }
+    }
+    return '';
+  };
+  const entries = await Promise.all(Object.entries(parser.IPO_PAGES).map(async ([key, url]) => [key, await fetchPage(url)]));
   const pages = Object.fromEntries(entries);
-  if (!pages.gmp && !pages.upcoming) throw new Error('IPO sources unreachable');
-  return { ...parser.buildIpoData(pages), source: parser.IPO_SOURCE, fetchedAt: new Date().toISOString(), viaProxy: true };
+  if (!pages.ig && !pages.gmp && !pages.upcoming) throw new Error('IPO sources unreachable');
+  return { ...parser.buildIpoData(pages), source: parser.IPO_SOURCE, fetchedAt: new Date().toISOString(), viaProxy: true, gmpMissing: !pages.ig && !pages.gmp };
 }
 
 async function loadIpoData(fresh = false) {
@@ -1310,8 +1354,9 @@ async function loadIpoData(fresh = false) {
     }
     ipoState.data = data;
     localStorage.setItem('ipo-cache', JSON.stringify(data));
-    tag.textContent = 'LIVE';
-    tag.className = 'tag bull';
+    const partial = data.gmpMissing || (!data.gmp.length && !data.listings.length);
+    tag.textContent = partial ? 'PARTIAL' : 'LIVE';
+    tag.className = partial ? 'tag' : 'tag bull';
   } catch (err) {
     console.warn('IPO data unavailable:', err.message);
     const cached = JSON.parse(localStorage.getItem('ipo-cache') || 'null');
@@ -1349,7 +1394,8 @@ function ipoSigned(n, suffix = '', prefix = '') {
 }
 
 function ipoNameCell(item) {
-  const badge = item.segment ? `<span class="ipo-badge ${item.segment === 'SME' ? 'sme' : ''}">${item.segment === 'SME' ? 'SME' : 'MAIN'}</span>` : '';
+  const badge = (item.segment ? `<span class="ipo-badge ${item.segment === 'SME' ? 'sme' : ''}">${item.segment === 'SME' ? 'SME' : 'MAIN'}</span>` : '') +
+    (item.closingToday ? '<span class="ipo-badge" style="background:rgba(251,191,36,.15);color:var(--amber)">CLOSES TODAY</span>' : '');
   const safeUrl = /^https:\/\//.test(item.url || '') ? escapeHTML(item.url) : '';
   const name = escapeHTML(item.name || '');
   return safeUrl
@@ -1402,9 +1448,18 @@ function renderIpo() {
   document.getElementById('ipo-stat-avg-sub').textContent = recent.length ? `Last ${recent.length} listings · ${recent.filter(l => l.gainPct > 0).length} positive` : ' ';
 
   const fetched = data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
-  document.getElementById('ipo-source').innerHTML = `Source: <a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a>${fetched ? ' · fetched ' + fetched : ''}${data.viaProxy ? ' · direct' : ''}`;
+  const srcLinks = { investorgain: '<a href="https://www.investorgain.com/report/live-ipo-gmp/331/" target="_blank" rel="noopener">investorgain</a>', ipowatch: '<a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a>' };
+  const src = data.sources || { gmp: 'ipowatch', listings: 'ipowatch' };
+  const srcText = src.gmp === src.listings || !src.listings
+    ? `Source: ${srcLinks[src.gmp] || srcLinks.ipowatch}`
+    : `GMP: ${srcLinks[src.gmp]} · Listings: ${srcLinks[src.listings]}`;
+  document.getElementById('ipo-source').innerHTML = `${srcText}${fetched ? ' · fetched ' + fetched : ''}${data.viaProxy ? ' · direct' : ''}`;
 
   const list = bySeg(groups[ipoState.tab] || []);
+  if (!list.length && (data.gmpMissing || (!data.gmp?.length && !data.listings?.length)) && ipoState.tab !== 'upcoming') {
+    body.innerHTML = '<div class="ipo-empty">GMP &amp; listing data could not be loaded right now — press 🔄 to retry. (Upcoming IPOs are still shown in the Upcoming tab.)</div>';
+    return;
+  }
   if (!list.length) {
     const msg = { open: 'No IPOs are open for subscription right now.', upcoming: 'No upcoming IPOs announced yet.', closed: 'No closed IPOs awaiting listing.', listed: 'No recent listings found.' }[ipoState.tab];
     body.innerHTML = `<div class="ipo-empty">${msg}</div>`;
@@ -1416,12 +1471,15 @@ function renderIpo() {
     head = '<th>Company</th><th>Listing date</th><th class="num">Issue price</th><th class="num">Listing price</th><th class="num">Gain</th><th class="num">Gain %</th>';
     rows = list.map(l => `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${ipoRupee(l.issuePrice, 2)}</td><td class="num">${ipoRupee(l.listPrice, 2)}</td><td class="num">${ipoSigned(l.gain, '', '₹')}</td><td class="num">${ipoSigned(l.gainPct, '%')}</td></tr>`);
   } else if (ipoState.tab === 'upcoming') {
-    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">Lot (shares)</th><th class="num">Min. investment</th><th class="num">GMP</th>';
-    rows = list.map(u => `<tr><td>${ipoNameCell(u)}</td><td>${escapeHTML(u.dates || 'TBA')}</td><td>${escapeHTML(u.priceBand || 'TBA')}</td><td class="num">${u.lot || '—'}</td><td class="num">${ipoRupee(u.minInvest)}</td><td class="num">${u.gmp !== null && u.gmp !== undefined ? ipoSigned(u.gmp, '', '₹') + (u.gmpPct !== null ? ` <span class="ipo-flat">(${u.gmpPct}%)</span>` : '') : '<span class="ipo-flat">Not yet</span>'}</td></tr>`);
+    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">Lot (shares)</th><th class="num">Min. investment</th><th class="num">GMP</th><th>Listing</th>';
+    rows = list.map(u => `<tr><td>${ipoNameCell(u)}</td><td>${escapeHTML(u.dates || 'TBA')}</td><td>${escapeHTML(u.priceBand || 'TBA')}</td><td class="num">${u.lot || '—'}</td><td class="num">${ipoRupee(u.minInvest)}</td><td class="num">${u.gmp !== null && u.gmp !== undefined ? ipoSigned(u.gmp, '', '₹') + (u.gmpPct !== null ? ` <span class="ipo-flat">(${u.gmpPct}%)</span>` : '') : '<span class="ipo-flat">Not yet</span>'}</td><td>${escapeHTML(u.listingDate || '—')}</td></tr>`);
   } else {
     const trendIcon = t => t === 'up' ? '<span class="ipo-pos">▲</span>' : t === 'down' ? '<span class="ipo-neg">▼</span>' : '<span class="ipo-flat">▬</span>';
-    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">GMP</th><th class="num">GMP %</th><th>Trend</th><th class="num">Est. listing</th><th>Exchange</th>';
-    rows = [...list].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9)).map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${ipoSigned(g.gmp, '', '₹')}</td><td class="num">${ipoSigned(g.gmpPct, '%')}</td><td>${trendIcon(g.trend)}</td><td class="num">${ipoRupee(g.estListing, 2)}</td><td>${escapeHTML(g.type || '—')}</td></tr>`);
+    const rangeCell = g => g.gmpLow != null && g.gmpHigh != null
+      ? `<span class="ipo-flat" title="GMP day low / high">₹${g.gmpLow}–${g.gmpHigh}</span>`
+      : trendIcon(g.trend);
+    head = '<th>Company</th><th>Dates</th><th>Price</th><th class="num">GMP</th><th class="num">GMP %</th><th>Range</th><th class="num">Est. listing</th><th class="num">Subscribed</th><th>Allotment</th><th>Listing</th>';
+    rows = [...list].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9)).map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${ipoSigned(g.gmp, '', '₹')}</td><td class="num">${ipoSigned(g.gmpPct, '%')}</td><td>${rangeCell(g)}</td><td class="num">${ipoRupee(g.estListing, 2)}</td><td class="num">${escapeHTML(g.subscription || '—')}</td><td>${escapeHTML(g.allotmentDate || '—')}</td><td>${escapeHTML(g.listingDate || '—')}</td></tr>`);
   }
   body.innerHTML = `<table class="ipo-table"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

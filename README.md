@@ -18,7 +18,7 @@
 | 📐 **Rule-based Outlook** | Next-session range = price ± ATR(14), with a **60-day hit-rate** showing how often that range actually held |
 | 🎯 **Key Levels** | Classic floor pivots (P, R1, R2, S1, S2), 20/50-DMA, RSI(14) from real daily candles |
 | 🧭 **Trend Bias** | 5 signals: price vs 20-DMA, 20 vs 50-DMA, RSI, 5-day momentum, today's move |
-| 🚀 **IPO Dashboard** | Live GMP, open / upcoming / closed IPOs, latest listings with listing gains — Mainboard & SME |
+| 🚀 **IPO Dashboard** | Live GMP (with day range), open / upcoming / closed IPOs, subscription, lot size & minimum investment, allotment and listing dates, latest listings with listing gains — Mainboard & SME |
 | 📰 **Market News** | Real headlines (Yahoo Finance), linked to the source |
 | 🌐 **Global Markets** | Dow Jones, S&P 500, Nasdaq, Nikkei, Hang Seng, crude, gold, USD/INR |
 | 🔍 **Stock Search** | Search any NSE/BSE stock — live price, click to open chart |
@@ -74,7 +74,7 @@
 Frontend    →  HTML5, CSS3, Vanilla JavaScript (no framework, no build step)
 Charts      →  TradingView widgets
 Market Data →  NSE (official index values) + Yahoo Finance (Sensex, global, daily candles, news) via Cloudflare Worker
-IPO Data    →  IPOWatch public pages (GMP is unofficial), parsed by the Worker
+IPO Data    →  investorgain (GMP, open/upcoming/closed) + IPOWatch (listings, fallback) — GMP is unofficial
 Chatbot     →  Google Gemini 2.5 Flash (via the Worker)
 Backend     →  Cloudflare Workers
 Hosting     →  GitHub Pages
@@ -91,7 +91,8 @@ Share-market-forecast/
 ├── css/app.css             ← Styles (3 themes)
 ├── js/app.js               ← App logic (data fetching, rendering, IPO, SIP, portfolio, chat)
 ├── js/forecast-engine.js   ← ATR, pivots, SMA, RSI, hit-rate backtest (pure functions)
-├── ipo-parser.js           ← IPO page parser, shared by the Worker and the browser fallback
+├── ipo-parser.js           ← IPO page parsers (investorgain + IPOWatch), shared by the Worker and the browser fallback
+├── nse-indices.js          ← NSE allIndices → quote converter, shared by the Worker and the browser fallback
 ├── data/calendar.json      ← Economic calendar events (edit to add new ones)
 ├── icons/                  ← PWA icons and favicon
 ├── manifest.json           ← PWA manifest
