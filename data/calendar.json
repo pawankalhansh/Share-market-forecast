@@ -1,0 +1,10 @@
+{
+  "_readme": "Upcoming market events shown in the Economic Calendar panel. Past events are hidden automatically. Dates are YYYY-MM-DD (decision/announcement day). Verify against rbi.org.in and federalreserve.gov when adding new ones.",
+  "events": [
+    { "date": "2026-12-09", "event": "US FOMC Rate Decision", "impact": "high" },
+    { "date": "2027-01-27", "event": "US FOMC Rate Decision", "impact": "high" },
+    { "date": "2027-02-01", "event": "Union Budget 2027-28 (expected)", "impact": "high" },
+    { "date": "2027-02-05", "event": "RBI MPC Policy Decision", "impact": "high" },
+    { "date": "2027-03-17", "event": "US FOMC Rate Decision", "impact": "high" }
+  ]
+}

@@ -1,48 +1,39 @@
 # Market Oracle Backend
 
-This folder contains the Cloudflare Worker API for Market Oracle.
+Cloudflare Worker API for Share Market Forecast. Deployed as `market-oracle-api`
+(`https://market-oracle-api.pawankalhansh.workers.dev`).
 
 ## Endpoints
 
-- `GET /api/health` - backend health check
-- `GET /api/quotes?symbols=^NSEI,^BSESN` - Yahoo Spark quote proxy
-- `GET /api/search?q=reliance` - Yahoo symbol search proxy
-- `POST /api/chat` - Gemini-powered Hinglish market assistant
+| Endpoint | Description |
+|---|---|
+| `GET /api/health` | Health check |
+| `GET /api/quotes?symbols=^NSEI,^BSESN` | Live quotes (Yahoo Spark), up to 30 symbols |
+| `GET /api/india` | Official NSE index values (Nifty 50, Bank, Fin Services, IT, Auto, Pharma, Midcap 50, India VIX) from NSE's allIndices feed, in Yahoo-spark shape; edge-cached 30s. The site overlays these on Yahoo quotes |
+| `GET /api/history?symbols=^NSEI,^BSESN&range=6mo` | Daily OHLC candles (Yahoo chart), up to 10 symbols; range `3mo`, `6mo` or `1y`; edge-cached 30 min |
+| `GET /api/news?q=nifty` | Market headlines (Yahoo search) — title, publisher, link, time |
+| `GET /api/ipo` | IPO dashboard data: `gmp`, `upcoming`, `listings`. Parsed from IPOWatch with `../ipo-parser.js`; cached 10 min (`?fresh=1` bypasses) |
+| `GET /api/search?q=reliance` | Symbol search |
+| `POST /api/chat` | Gemini chatbot (needs `GEMINI_API_KEY`) |
 
 ## Deploy
 
-1. Install Wrangler:
-   ```bash
-   npm install -g wrangler
-   ```
+```bash
+npm install -g wrangler
+wrangler login
+wrangler secret put GEMINI_API_KEY   # chatbot only
+wrangler deploy                      # run from this folder
+```
 
-2. Login:
-   ```bash
-   wrangler login
-   ```
+`worker.js` imports `../ipo-parser.js` from the repo root; Wrangler bundles it automatically.
 
-3. Add your Gemini API key as a secret:
-   ```bash
-   wrangler secret put GEMINI_API_KEY
-   ```
+To point the website at a different Worker, run once in the browser console:
 
-4. Deploy from this folder:
-   ```bash
-   wrangler deploy
-   ```
-
-5. Copy the Worker URL, for example:
-   ```text
-   https://market-oracle-api.your-account.workers.dev
-   ```
-
-6. On the website, open DevTools Console once and save the backend URL:
-   ```js
-   localStorage.setItem('mo-api-base', 'https://market-oracle-api.your-account.workers.dev')
-   ```
-
-After this, reload the page. Forecast/search will use the backend API, and chat will work if `GEMINI_API_KEY` is configured.
+```js
+localStorage.setItem('mo-api-base', 'https://your-worker.your-account.workers.dev')
+```
 
 ## Important
 
-Never put API keys in `index.html`, GitHub Pages, or any browser JavaScript. Keep secrets only in Worker environment secrets.
+Never put API keys in `index.html`, GitHub Pages, or any browser JavaScript. Keep secrets only in Worker
+environment secrets. `.wrangler/` (local Wrangler state) is git-ignored.

@@ -1,8 +1,7 @@
 # 📡 Share Market Forecast
-**AI-Powered Sensex & Nifty 50 Forecaster**
+**Sensex & Nifty outlook, key levels, global markets and an IPO GMP dashboard**
 
 ![Live](https://img.shields.io/badge/Live-GitHub%20Pages-brightgreen?style=for-the-badge&logo=github)
-![AI](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-blue?style=for-the-badge&logo=google)
 ![Data](https://img.shields.io/badge/Data-Yahoo%20Finance-purple?style=for-the-badge)
 ![Built with Claude](https://img.shields.io/badge/Built%20with-Claude%20AI-orange?style=for-the-badge)
 ![PWA](https://img.shields.io/badge/PWA-Installable-teal?style=for-the-badge)
@@ -15,22 +14,23 @@
 
 | Feature | Description |
 |---|---|
-| 📊 **Live Market Data** | Sensex & Nifty 50 real-time prices via Yahoo Finance |
-| 🔮 **AI Forecast** | Tomorrow's upside/downside targets with confidence score |
-| 🌐 **Global Markets** | Dow Jones, S&P 500, Nasdaq, Nikkei, Hang Seng, FTSE, DAX & more |
-| 🔍 **Stock Search** | Search any NSE/BSE stock — live price shown instantly, click to open chart |
-| 📈 **TradingView Charts** | Interactive live charts — switch between indices, stocks & commodities |
-| 🏦 **Indian Banks** | HDFC, ICICI, SBI, Axis, Kotak & more in chart selector |
-| 🌍 **Global Indices** | NASDAQ 100, S&P 500, Dow Jones, Hang Seng, Nikkei 225, FTSE 100, DAX |
-| 🛢️ **Global Commodities** | Gold, Silver, Crude Oil (WTI), Natural Gas, Copper — live charts |
-| 🤖 **AI Chatbot** | Gemini 2.5 Flash powered — answers in Hinglish |
-| 📅 **Economic Calendar** | RBI MPC, FOMC, GDP & key market events |
-| 🎯 **F&O Levels** | Call/Put resistance, Max Pain, Stop Loss levels |
-| 💡 **Trading Strategy** | Intraday, Swing & Beginner mode strategies |
-| 🌡️ **Market Sentiment** | AI gauge with Local + Global + News mood factors |
-| 🌙 **3 Themes** | Midnight, Pro Light, Aurora |
-| 🇮🇳 **Hinglish Mode** | Analysis output in Hindi-English mix |
-| 📱 **PWA** | Installable as mobile/desktop app (works offline) |
+| 📊 **Live Market Data** | Nifty 50, sector indices and India VIX from **NSE's official feed**; Sensex and global markets from Yahoo Finance. Each price shows its source and time, and stale or delayed quotes are flagged (15s auto-refresh) |
+| 📐 **Rule-based Outlook** | Next-session range = price ± ATR(14), with a **60-day hit-rate** showing how often that range actually held |
+| 🎯 **Key Levels** | Classic floor pivots (P, R1, R2, S1, S2), 20/50-DMA, RSI(14) from real daily candles |
+| 🧭 **Trend Bias** | 5 signals: price vs 20-DMA, 20 vs 50-DMA, RSI, 5-day momentum, today's move |
+| 🚀 **IPO Dashboard** | Live GMP, open / upcoming / closed IPOs, latest listings with listing gains — Mainboard & SME |
+| 📰 **Market News** | Real headlines (Yahoo Finance), linked to the source |
+| 🌐 **Global Markets** | Dow Jones, S&P 500, Nasdaq, Nikkei, Hang Seng, crude, gold, USD/INR |
+| 🔍 **Stock Search** | Search any NSE/BSE stock — live price, click to open chart |
+| 📈 **TradingView Charts** | Indices, stocks, commodities |
+| 📅 **Economic Calendar** | RBI MPC, FOMC, Budget — edit `data/calendar.json`; past events hide automatically |
+| 🧮 **SIP Calculator & Portfolio** | SIP projection and a local (browser-only) portfolio tracker with live P&L |
+| 🤖 **Chatbot** | Gemini-powered market assistant (English / Hinglish) |
+| 🌙 **3 Themes** · 📱 **PWA** | Midnight, Pro Light, Aurora · installable, works offline from cache |
+
+> **How the outlook works:** every number is a standard formula on public data — no AI prediction and no
+> random/simulated values. If live data can't be loaded, the page shows the last cached data (clearly labelled)
+> or says that data is unavailable.
 
 ---
 
@@ -71,14 +71,14 @@
 ## 🛠️ Tech Stack
 
 ```
-Frontend    →  HTML5, CSS3, Vanilla JavaScript (single file, no framework)
-Charts      →  TradingView Lightweight Widgets
-Market Data →  Yahoo Finance API via Cloudflare Worker proxy
-AI Chatbot  →  Google Gemini 2.5 Flash (via secure backend)
-Backend     →  Cloudflare Workers (Edge serverless, zero cold start)
-Hosting     →  GitHub Pages (free, static, CDN-backed)
+Frontend    →  HTML5, CSS3, Vanilla JavaScript (no framework, no build step)
+Charts      →  TradingView widgets
+Market Data →  NSE (official index values) + Yahoo Finance (Sensex, global, daily candles, news) via Cloudflare Worker
+IPO Data    →  IPOWatch public pages (GMP is unofficial), parsed by the Worker
+Chatbot     →  Google Gemini 2.5 Flash (via the Worker)
+Backend     →  Cloudflare Workers
+Hosting     →  GitHub Pages
 PWA         →  Service Worker + Web App Manifest
-Built with  →  Claude AI by Anthropic
 ```
 
 ---
@@ -87,13 +87,18 @@ Built with  →  Claude AI by Anthropic
 
 ```
 Share-market-forecast/
-├── index.html          ← Main dashboard (complete single-page app)
-├── manifest.json       ← PWA manifest (installable app config)
-├── service-worker.js   ← PWA offline caching
-├── styles.css          ← Extended styles
-├── backend/            ← Cloudflare Worker source
-│   └── worker.js       ← Secure market quotes + Gemini chat API
-└── README.md           ← This file
+├── index.html              ← Page markup
+├── css/app.css             ← Styles (3 themes)
+├── js/app.js               ← App logic (data fetching, rendering, IPO, SIP, portfolio, chat)
+├── js/forecast-engine.js   ← ATR, pivots, SMA, RSI, hit-rate backtest (pure functions)
+├── ipo-parser.js           ← IPO page parser, shared by the Worker and the browser fallback
+├── data/calendar.json      ← Economic calendar events (edit to add new ones)
+├── icons/                  ← PWA icons and favicon
+├── manifest.json           ← PWA manifest
+├── service-worker.js       ← Offline caching (network-first)
+└── backend/
+    ├── worker.js           ← Cloudflare Worker: quotes, history, news, IPO, chat
+    └── wrangler.toml
 ```
 
 ---
@@ -115,25 +120,24 @@ Open in browser: **`http://127.0.0.1:4173/index.html`**
 
 ## ☁️ Backend Deployment (Cloudflare Worker)
 
-The app runs in **simulation mode** without backend. For live AI chatbot + guaranteed market data:
+Without the Worker, the page falls back to public proxies, which are slower and less reliable. The IPO dashboard,
+history and news work best through the Worker.
 
-**Step 1 — Deploy Worker:**
 ```bash
 cd backend
-npx wrangler deploy
+npx wrangler deploy                       # deploys worker.js (bundles ../ipo-parser.js)
+npx wrangler secret put GEMINI_API_KEY    # only needed for the chatbot
 ```
 
-**Step 2 — Add API secret:**
-```bash
-npx wrangler secret put GEMINI_API_KEY
-```
+The site uses `https://market-oracle-api.pawankalhansh.workers.dev` by default
+(older fallback proxy: `https://market-proxy.pawankalhansh.workers.dev`).
+To point the page at a different Worker, run once in the browser console:
 
-**Step 3 — Set Worker URL in browser (one time):**
 ```js
-localStorage.setItem('smf-api-base', 'https://your-worker.workers.dev')
+localStorage.setItem('mo-api-base', 'https://your-worker.your-account.workers.dev')
 ```
 
-> Current production Worker: `https://market-proxy.pawankalhansh.workers.dev`
+See [`backend/README.md`](backend/README.md) for the endpoint list.
 
 ---
 
@@ -151,13 +155,14 @@ localStorage.setItem('smf-api-base', 'https://your-worker.workers.dev')
 > This tool is for **educational purposes only.**
 > Not SEBI-registered. Not financial advice.
 > Always consult a certified financial advisor before trading.
-> Past forecasts do not guarantee future results.
+> Grey market premium (GMP) is unofficial and does not guarantee listing price.
+> Past ranges and levels do not guarantee future results.
 
 ---
 
 ## 🤖 Built With AI
 
-This project was designed and developed using **AI** demonstrating what AI-assisted creation looks like for non-developers in 2026.
+This project was designed and developed with **AI assistance**, demonstrating what AI-assisted creation looks like for non-developers in 2026.
 
 > *"Not replacing skills. Supercharging them."*
 

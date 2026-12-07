@@ -1,8 +1,15 @@
-const CACHE_NAME = 'market-forecast-v2';
+const CACHE_NAME = 'market-forecast-v5';
 const urlsToCache = [
   './',
   './index.html',
-  './manifest.json'
+  './manifest.json',
+  './css/app.css',
+  './js/app.js',
+  './js/forecast-engine.js',
+  './ipo-parser.js',
+  './data/calendar.json',
+  './icons/icon-192.png',
+  './icons/icon-512.png'
 ];
 
 // Install: Pre-cache core assets
@@ -39,7 +46,9 @@ self.addEventListener('fetch', event => {
   if (event.request.url.includes('/api/') || 
       event.request.url.includes('yahoo.com') ||
       event.request.url.includes('generativelanguage.googleapis.com') ||
-      event.request.url.includes('market-proxy.')) {
+      event.request.url.includes('market-proxy.') ||
+      event.request.url.includes('allorigins.win') ||
+      event.request.url.includes('ipowatch.in')) {
     return; // Let browser handle API calls normally (no caching)
   }
 

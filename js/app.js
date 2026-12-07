@@ -1,0 +1,1631 @@
+const DEFAULT_API_BASE = 'https://market-oracle-api.pawankalhansh.workers.dev';
+const API_BASE = (window.MARKET_ORACLE_API_BASE || localStorage.getItem('mo-api-base') || DEFAULT_API_BASE).replace(/\/$/, '');
+const LEGACY_PROXY = 'https://market-proxy.pawankalhansh.workers.dev';
+
+async function apiJSON(path, options = {}) {
+  if (!API_BASE) throw new Error('Backend API URL is not configured.');
+  const response = await fetch(`${API_BASE}${path}`, {
+    cache: 'no-store',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || `Backend error: ${response.status}`);
+  return data;
+}
+
+// ═══════════════════════════════════════════
+// THEME SWITCHER
+// ═══════════════════════════════════════════
+const THEMES = [
+  { key: 'dark', label: 'Midnight' },
+  { key: 'light', label: 'Pro Light' },
+  { key: 'aurora', label: 'Aurora' }
+];
+
+function getThemeByKey(key) {
+  if (key === 'matrix') return THEMES.find(t => t.key === 'aurora');
+  return THEMES.find(t => t.key === key) || THEMES[0];
+}
+
+function paintTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme.key);
+  localStorage.setItem('mo-theme', theme.key);
+  const btn = document.getElementById('theme-btn');
+  if (btn) btn.textContent = `Theme: ${theme.label}`;
+}
+
+function toggleTheme() {
+  const current = getThemeByKey(document.documentElement.getAttribute('data-theme') || 'dark');
+  const idx = THEMES.findIndex(t => t.key === current.key);
+  const next = THEMES[(idx + 1) % THEMES.length];
+  paintTheme(next);
+}
+(function () {
+  const saved = getThemeByKey(localStorage.getItem('mo-theme') || 'dark');
+  document.documentElement.setAttribute('data-theme', saved.key);
+  document.addEventListener('DOMContentLoaded', () => paintTheme(saved));
+})();
+
+// ═══════════════════════════════════════════
+// CLOCK
+// ═══════════════════════════════════════════
+function updateClock() {
+  const now = new Date();
+  const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const h = String(ist.getHours()).padStart(2, '0');
+  const m = String(ist.getMinutes()).padStart(2, '0');
+  const s = String(ist.getSeconds()).padStart(2, '0');
+  document.getElementById('clock').textContent = `${h}:${m}:${s} IST`;
+}
+setInterval(updateClock, 1000);
+updateClock();
+
+// ═══════════════════════════════════════════
+// TICKER DATA
+// ═══════════════════════════════════════════
+let tickerData = [
+  { name: 'SENSEX', val: 'Loading...', chg: '--', up: true },
+  { name: 'NIFTY 50', val: 'Loading...', chg: '--', up: true },
+  { name: 'DOW JONES', val: 'Loading...', chg: '--', up: true },
+  { name: 'S&P 500', val: 'Loading...', chg: '--', up: true },
+  { name: 'NASDAQ', val: 'Loading...', chg: '--', up: true },
+  { name: 'NIKKEI 225', val: 'Loading...', chg: '--', up: false },
+  { name: 'HANG SENG', val: 'Loading...', chg: '--', up: true },
+  { name: 'CRUDE OIL', val: 'Loading...', chg: '--', up: false },
+  { name: 'GOLD', val: 'Loading...', chg: '--', up: true },
+  { name: 'USD/INR', val: 'Loading...', chg: '--', up: true },
+];
+
+function buildTicker() {
+  const items = [...tickerData, ...tickerData];
+  const html = items.map(d =>
+    `<span class="ticker-item">
+  <span class="name">${d.name}</span>
+  <span>${d.val}</span>
+  <span class="${d.up ? 'up' : 'dn'}">${d.up ? '▲' : '▼'} ${d.chg}</span>
+</span>`
+  ).join('');
+  document.getElementById('ticker').innerHTML = html;
+}
+buildTicker();
+
+// ═══════════════════════════════════════════
+// TAB SWITCHER & GAUGES
+// ═══════════════════════════════════════════
+function switchTab(tab, el) {
+  document.querySelectorAll('.ai-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.remove('active'));
+  el.classList.add('active');
+  document.getElementById('tab-' + tab).classList.add('active');
+}
+
+function setGauge(score) {
+  const angle = (score / 100) * 180 - 90;
+  const rad = (angle * Math.PI) / 180;
+  const cx = 90, cy = 90, len = 62;
+  const x2 = cx + Math.sin(rad) * -len;
+  const y2 = cy - Math.cos(rad) * len;
+  document.getElementById('needle').setAttribute('x2', x2.toFixed(1));
+  document.getElementById('needle').setAttribute('y2', y2.toFixed(1));
+
+  let label, color;
+  if (score >= 70) { label = 'BULLISH 🐂'; color = 'var(--green)'; }
+  else if (score >= 55) { label = 'MILD BULL 📈'; color = 'var(--green-dim)'; }
+  else if (score >= 45) { label = 'NEUTRAL ↔️'; color = 'var(--amber)'; }
+  else if (score >= 30) { label = 'MILD BEAR 📉'; color = 'var(--red-dim)'; }
+  else { label = 'BEARISH 🐻'; color = 'var(--red)'; }
+
+  document.getElementById('sent-label').textContent = label;
+  document.getElementById('sent-label').style.color = color;
+  document.getElementById('sent-score').textContent = `Score: ${score}/100`;
+
+  const tag = document.getElementById('sent-tag');
+  tag.textContent = score >= 55 ? 'BULLISH' : score >= 45 ? 'NEUTRAL' : 'BEARISH';
+  tag.className = 'tag ' + (score >= 55 ? 'bull' : score >= 45 ? '' : 'bear');
+}
+
+// ═══════════════════════════════════════════
+// PARSE SPARK ITEM HELPER
+// ═══════════════════════════════════════════
+function parseSparkItem(item) {
+  if (!item) return null;
+  const sym = item.symbol;
+  const meta = item?.response?.[0]?.meta || item?.meta || item;
+  if (!meta || meta.regularMarketPrice == null) return null;
+
+  const price = Number(meta.regularMarketPrice);
+  const pct = (meta.regularMarketChangePercent != null)
+    ? Number(meta.regularMarketChangePercent)
+    : ((meta.fulldayChangePercent != null) ? Number(meta.fulldayChangePercent) : null);
+  const pts = (meta.regularMarketChange != null)
+    ? Number(meta.regularMarketChange)
+    : ((meta.fulldayChange != null) ? Number(meta.fulldayChange) : (pct != null ? price * (pct / (100 + pct)) : 0));
+  const prev = price - pts;
+  const finalPct = pct != null ? pct : (prev > 0 ? (pts / prev) * 100 : 0);
+
+  return {
+    sym,
+    price,
+    pts,
+    pct: finalPct,
+    prev,
+    time: meta.regularMarketTime,
+    source: item.source || 'Yahoo'
+  };
+}
+
+// ═══════════════════════════════════════════
+// QUOTE FRESHNESS — Yahoo sometimes serves delayed or stuck values for Indian indices
+// (e.g. INDIA VIX not updating for a day). Flag them instead of showing them as live.
+// ═══════════════════════════════════════════
+const INDIAN_SYMBOLS = new Set(['^NSEI', '^BSESN', '^NSEBANK', 'NIFTY_FIN_SERVICE.NS', '^CNXIT', '^CNXAUTO', '^NSEMDCP50', '^CNXPHARMA', '^INDIAVIX']);
+const DELAY_LIMIT_MIN = 20;
+const istDay = t => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+function parseAllQuotes(items) {
+  const list = (items || []).map(parseSparkItem).filter(Boolean);
+  const now = Date.now() / 1000;
+  const today = istDay(now);
+  const nifty = list.find(q => q.sym === '^NSEI');
+  // Did the Indian market actually trade today? (Nifty printed today and moved)
+  const tradedToday = !!(nifty && nifty.time && istDay(nifty.time) === today && Math.abs(nifty.pct) > 1e-9);
+  const open = ForecastEngine.isNseOpen();
+  list.forEach(q => {
+    q.ageMin = q.time ? Math.round((now - q.time) / 60) : null;
+    q.asOf = q.time ? new Date(q.time * 1000).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : null;
+    if (!INDIAN_SYMBOLS.has(q.sym)) return;
+    q.delayed = open && q.ageMin !== null && q.ageMin > DELAY_LIMIT_MIN;
+    q.stale = q.sym !== '^NSEI' && tradedToday &&
+      ((q.time && istDay(q.time) !== today) || Math.abs(q.pct) < 1e-9);
+  });
+  return list;
+}
+
+function freshnessNote(q) {
+  if (!q) return '';
+  if (q.stale) return `<span style="color:var(--amber);font-size:10px" title="Yahoo has not updated this index today — value may be the previous close">⚠ STALE</span>`;
+  if (q.delayed) return `<span style="color:var(--amber);font-size:10px" title="Last update ${q.ageMin} min ago">⏱ DELAYED ${q.ageMin}m</span>`;
+  if (!q.asOf) return '';
+  const caveat = q.sym === '^BSESN' && q.source !== 'BSE' ? ' title="Yahoo feed — after market close it can show BSE VWAP instead of the official closing value"' : '';
+  return `<span style="color:var(--text-muted);font-size:10px"${caveat}>${q.source || 'Yahoo'} · ${q.asOf}${caveat ? ' ⓘ' : ''}</span>`;
+}
+
+function sectorRowInner(name, valStr, q) {
+  if (q && q.stale) {
+    return `
+      <div>
+        <div style="font-family:var(--mono); font-size:11px; font-weight:bold;">${name}</div>
+        <div style="font-family:var(--mono); font-size:10px; color:var(--text-muted);">Last: ${valStr} ${freshnessNote(q)}</div>
+      </div>
+      <div style="text-align:right;font-family:var(--mono);font-size:10px;color:var(--text-muted)">no update<br>today</div>`;
+  }
+  const isUp = q.pct >= 0;
+  const color = isUp ? 'var(--green)' : 'var(--red)';
+  return `
+      <div>
+        <div style="font-family:var(--mono); font-size:11px; font-weight:bold;">${name}</div>
+        <div style="font-family:var(--mono); font-size:10px; color:var(--text-muted);">Current: ${valStr} ${freshnessNote(q)}</div>
+      </div>
+      <div style="text-align:right;">
+        <div style="font-family:var(--mono); font-size:11px; color:${color}; font-weight:bold;">${isUp ? '▲ +' : '▼ -'}${Math.abs(q.pts).toFixed(2)}</div>
+        <div style="font-family:var(--mono); font-size:10px; color:${color};">${isUp ? '+' : ''}${q.pct.toFixed(2)}%</div>
+      </div>`;
+}
+
+let lastKnownSensexPrice = null;
+let lastKnownNiftyPrice = null;
+let autoRefreshTimer = null;
+let isLiveUpdating = false;
+
+// ═══════════════════════════════════════════
+// GLOBAL MARKETS LIST
+// ═══════════════════════════════════════════
+const globalsList = [
+  { name: 'DOW JONES', sym: '^DJI', prefix: '', country: 'USA' },
+  { name: 'S&P 500', sym: '^GSPC', prefix: '', country: 'USA' },
+  { name: 'NASDAQ', sym: '^IXIC', prefix: '', country: 'USA' },
+  { name: 'NIKKEI 225', sym: '^N225', prefix: '¥', country: 'JAPAN' },
+  { name: 'HANG SENG', sym: '^HSI', prefix: 'HK$', country: 'HONG KONG' },
+  { name: 'CRUDE OIL', sym: 'CL=F', prefix: '$', country: 'GLOBAL' },
+  { name: 'GOLD', sym: 'GC=F', prefix: '$', country: 'GLOBAL' },
+  { name: 'USD/INR', sym: 'INR=X', prefix: '₹', country: 'INDIA' },
+  { name: 'NIFTY BANK', sym: '^NSEBANK', prefix: '₹', country: 'SECTOR' },
+  // Yahoo's ^CNXFIN is "NIFTY FINSRV25 50" (a different index, ~6% off); this is Nifty Financial Services
+  { name: 'NIFTY FIN SRV', sym: 'NIFTY_FIN_SERVICE.NS', prefix: '₹', country: 'SECTOR' },
+  { name: 'NIFTY IT', sym: '^CNXIT', prefix: '₹', country: 'SECTOR' },
+  { name: 'NIFTY AUTO', sym: '^CNXAUTO', prefix: '₹', country: 'SECTOR' },
+  { name: 'NIFTY MIDCAP', sym: '^NSEMDCP50', prefix: '₹', country: 'SECTOR' },
+  { name: 'NIFTY PHARMA', sym: '^CNXPHARMA', prefix: '₹', country: 'SECTOR' },
+  { name: 'INDIA VIX', sym: '^INDIAVIX', prefix: '', country: 'SECTOR' }
+];
+
+// ═══════════════════════════════════════════
+// SINGLE FAST FETCH VIA PERSONAL PROXY (Spark API)
+// ═══════════════════════════════════════════
+async function fetchYahooQuotes() {
+  const symbols = ['^NSEI', '^BSESN', '^DJI', '^GSPC', '^IXIC', '^N225', '^HSI', 'CL=F', 'GC=F', 'INR=X', '^NSEBANK', 'NIFTY_FIN_SERVICE.NS', '^CNXIT', '^CNXAUTO', '^NSEMDCP50', '^CNXPHARMA', '^INDIAVIX'];
+  const timestamp = Date.now();
+
+  if (API_BASE) {
+    try {
+      const data = await apiJSON(`/api/quotes?symbols=${encodeURIComponent(symbols.join(','))}&_t=${timestamp}`);
+      if (data.result && data.result.length) {
+        console.log('Live data fetched via backend API.');
+        return data.result;
+      }
+    } catch (e) {
+      console.warn('Backend quote API failed, trying fallback proxy:', e.message);
+    }
+  }
+
+  // Spark API is lighter and generally bypasses strict Yahoo blocks
+  const yahooUrl = `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${symbols.join(',')}&range=1d&interval=1m&_nocache=${timestamp}`;
+
+  // Your Cloudflare Worker URL
+  const myProxy = `${LEGACY_PROXY}/?url=${encodeURIComponent(yahooUrl)}&_t=${timestamp}`;
+
+  // Fallback free proxy just in case
+  const backupProxy = `https://api.allorigins.win/raw?url=${encodeURIComponent(yahooUrl)}&_t=${timestamp}`;
+
+  for (const proxy of [myProxy, backupProxy]) {
+    try {
+      const res = await fetch(proxy, { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && data.spark && data.spark.result) {
+          console.log("✅ Live Data Fetched Successfully!");
+          return data.spark.result;
+        }
+      }
+    } catch (e) {
+      console.warn("Proxy failed:", proxy);
+    }
+  }
+  return null;
+}
+
+// Yahoo for everything, then overlay official NSE values for NSE indices (Yahoo can be stale/mismatched there).
+async function fetchAllMarketData() {
+  const [yahoo, nse] = await Promise.all([
+    fetchYahooQuotes(),
+    apiJSON('/api/india').then(d => d.result || []).catch(e => { console.warn('NSE feed unavailable, using Yahoo only:', e.message); return []; })
+  ]);
+  if (!yahoo && !nse.length) return null;
+  const merged = new Map((yahoo || []).map(item => [item.symbol, item]));
+  nse.forEach(item => merged.set(item.symbol, item));
+  return [...merged.values()];
+}
+
+// ═══════════════════════════════════════════
+// DATA: DAILY HISTORY + REAL NEWS
+// ═══════════════════════════════════════════
+const HISTORY_SYMBOLS = ['^NSEI', '^BSESN', 'GC=F', 'CL=F', 'INR=X'];
+const HISTORY_CACHE_MS = 30 * 60 * 1000;
+
+async function fetchYahooViaProxies(yahooUrl) {
+  const t = Date.now();
+  for (const proxy of [`${LEGACY_PROXY}/?url=${encodeURIComponent(yahooUrl)}&_t=${t}`, `https://api.allorigins.win/raw?url=${encodeURIComponent(yahooUrl)}`]) {
+    try {
+      const res = await fetch(proxy, { cache: 'no-store' });
+      if (res.ok) return await res.json();
+    } catch { /* try next proxy */ }
+  }
+  return null;
+}
+
+function candlesFromChart(json) {
+  const result = json?.chart?.result?.[0];
+  const q = result?.indicators?.quote?.[0];
+  if (!result || !q) return [];
+  const out = [];
+  (result.timestamp || []).forEach((t, i) => {
+    if ([q.open[i], q.high[i], q.low[i], q.close[i]].some(v => v == null)) return;
+    out.push({ t, o: q.open[i], h: q.high[i], l: q.low[i], c: q.close[i] });
+  });
+  return out;
+}
+
+async function fetchHistory(symbols) {
+  const cached = JSON.parse(localStorage.getItem('mo-history') || 'null');
+  if (cached && Date.now() - cached.at < HISTORY_CACHE_MS && symbols.every(s => cached.data[s]?.length)) return cached.data;
+
+  const data = {};
+  try {
+    const res = await apiJSON(`/api/history?symbols=${encodeURIComponent(symbols.join(','))}&range=6mo`);
+    (res.result || []).forEach(r => { if (r.candles?.length) data[r.symbol] = r.candles; });
+  } catch (e) {
+    console.warn('History API failed, trying proxies:', e.message);
+  }
+  await Promise.all(symbols.filter(s => !data[s]).map(async s => {
+    const json = await fetchYahooViaProxies(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?range=6mo&interval=1d`);
+    const candles = candlesFromChart(json);
+    if (candles.length) data[s] = candles;
+  }));
+
+  if (Object.keys(data).length) {
+    localStorage.setItem('mo-history', JSON.stringify({ at: Date.now(), data }));
+    return data;
+  }
+  return cached ? cached.data : {};
+}
+
+async function fetchNews() {
+  try {
+    const res = await apiJSON('/api/news?q=' + encodeURIComponent('nifty sensex stock market india'));
+    if (Array.isArray(res.news)) return res.news;
+  } catch (e) {
+    console.warn('News API failed, trying proxies:', e.message);
+  }
+  const json = await fetchYahooViaProxies('https://query2.finance.yahoo.com/v1/finance/search?q=nifty%20sensex%20stock%20market%20india&quotesCount=0&newsCount=12');
+  return (json?.news || [])
+    .filter(n => n.title && /^https:\/\//.test(n.link || ''))
+    .map(n => ({ title: n.title, publisher: n.publisher || '', link: n.link, time: n.providerPublishTime || null }));
+}
+
+// ═══════════════════════════════════════════
+// FORECAST (rule-based, see js/forecast-engine.js)
+// ═══════════════════════════════════════════
+const fmtINR = (n, d = 2) => n == null || isNaN(n) ? '--' : Number(n).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtPct = n => n == null || isNaN(n) ? '--' : `${n >= 0 ? '+' : ''}${n.toFixed(2)}%`;
+
+async function getForecastData(useLive) {
+  document.getElementById('think-status').textContent = 'Fetching live quotes, daily history and news...';
+  const [liveArr, history, news] = await Promise.all([
+    useLive ? fetchAllMarketData() : Promise.resolve(null),
+    fetchHistory(HISTORY_SYMBOLS),
+    fetchNews().catch(() => [])
+  ]);
+
+  const live = {};
+  parseAllQuotes(liveArr).forEach(p => { live[p.sym] = p; });
+
+  const analyzeSym = sym => {
+    const a = ForecastEngine.analyze(history[sym], live[sym] ? { price: live[sym].price, pct: live[sym].pct } : {});
+    if (!a) return null;
+    a.pts = live[sym] ? live[sym].pts : null;
+    a.isLiveQuote = !!live[sym];
+    a.quote = live[sym] || null;
+    return a;
+  };
+
+  const nifty = analyzeSym('^NSEI');
+  const sensex = analyzeSym('^BSESN');
+  if (!nifty || !sensex) {
+    throw new Error('Market data is unavailable right now (live quotes and daily history could not be loaded).');
+  }
+
+  const global_markets = globalsList.filter(g => live[g.sym]).map(g => {
+    const p = live[g.sym];
+    return {
+      name: g.name, country: g.country, sym: g.sym,
+      val: g.prefix + (p.price > 1000 ? fmtINR(p.price) : p.price.toFixed(2)),
+      change: p.pct, changePts: p.pts,
+      stale: !!p.stale, delayed: !!p.delayed, ageMin: p.ageMin, asOf: p.asOf, source: p.source,
+      impact: p.stale ? 'STALE' : p.pct >= 0.2 ? 'BULLISH' : p.pct <= -0.2 ? 'BEARISH' : 'NEUTRAL'
+    };
+  });
+
+  const extra = (sym, name) => {
+    const a = analyzeSym(sym);
+    const g = globalsList.find(x => x.sym === sym);
+    if (!a) return null;
+    return { ...a, name, prefix: g ? g.prefix : '' };
+  };
+
+  // Sentiment: trend signals on Nifty + today's move + major global indices. No news component
+  // (headlines are shown, but not scored).
+  const majors = global_markets.filter(g => ['^DJI', '^GSPC', '^IXIC', '^N225', '^HSI'].includes(g.sym));
+  const avgGlobal = majors.length ? majors.reduce((s, g) => s + g.change, 0) / majors.length : 0;
+  const trendImpact = Math.max(-25, Math.min(25, nifty.net * 5));
+  const dayImpact = Math.max(-15, Math.min(15, nifty.dayPct * 10));
+  const globalImpact = Math.max(-10, Math.min(10, avgGlobal * 8));
+  const sentimentScore = Math.round(Math.min(100, Math.max(0, 50 + trendImpact + dayImpact + globalImpact)));
+  const sgn = n => (n >= 0 ? '+' : '') + n.toFixed(0);
+  const reasonHtml = `<b>MOOD FACTORS:</b><br>
+    📈 Nifty trend (${nifty.bull}▲ / ${nifty.bear}▼): <b>${sgn(trendImpact)}</b><br>
+    🇮🇳 Today's move: <b>${sgn(dayImpact)}</b><br>
+    🌍 Global indices${majors.length ? '' : ' (no data)'}: <b>${sgn(globalImpact)}</b>`;
+
+  const data = {
+    isLive: !!(live['^NSEI'] && live['^BSESN']),
+    fetchedAt: new Date().toISOString(),
+    nifty, sensex,
+    gold: extra('GC=F', 'GOLD'), crude: extra('CL=F', 'CRUDE OIL'), usdinr: extra('INR=X', 'USD/INR'),
+    global_markets,
+    majorsUp: majors.filter(g => g.change > 0).length, majorsTotal: majors.length,
+    news,
+    sentiment_score: sentimentScore,
+    sentiment_reason: reasonHtml
+  };
+  localStorage.setItem('mo-last-forecast', JSON.stringify(data));
+  return data;
+}
+
+function buildAnalysisText(d, lang) {
+  const n = d.nifty, s = d.sensex;
+  const when = n.levelsFor === 'today' ? (lang === 'hi' ? 'aaj ke session' : "today's session") : (lang === 'hi' ? 'agle session' : 'the next session');
+  const header = d.isLive ? '🟢 LIVE QUOTES' : `🟡 ${lang === 'hi' ? 'LAST CLOSE (live quote nahi mila)' : 'LAST CLOSE (live quote unavailable)'}`;
+  const sigLines = n.signals.map(x => `  ${x.state === 'bull' ? '▲' : x.state === 'bear' ? '▼' : '•'} ${x.name.padEnd(18)} ${x.detail}`).join('\n');
+  const hit = n.hitRate ? `${n.hitRate.pct}% (${n.hitRate.tested} sessions)` : '--';
+  if (lang === 'hi') {
+    return `${header} · Rule-based analysis (daily candles, ${n.basedOn} tak)\n\n` +
+      `NIFTY 50 ₹${fmtINR(n.current)} (${fmtPct(n.dayPct)}) · SENSEX ₹${fmtINR(s.current)} (${fmtPct(s.dayPct)})\n` +
+      `Nifty bias: ${n.bias} — ${n.bull} bullish aur ${n.bear} bearish signals.\n\n` +
+      `NIFTY SIGNALS:\n${sigLines}\n\n` +
+      `${when} ka expected range (±1 ATR): ₹${fmtINR(n.downside, 0)} – ₹${fmtINR(n.upside, 0)}  (ATR ${fmtINR(n.atr, 0)} = ${n.atrPct.toFixed(2)}%)\n` +
+      `Pichhle 60 sessions mein ye range ${hit} baar hold hua.\n\n` +
+      `Note: Ye formulas par based hai (ATR, pivots, moving averages, RSI) — koi AI prediction nahi.`;
+  }
+  return `${header} · Rule-based analysis (daily candles up to ${n.basedOn})\n\n` +
+    `NIFTY 50 ₹${fmtINR(n.current)} (${fmtPct(n.dayPct)}) · SENSEX ₹${fmtINR(s.current)} (${fmtPct(s.dayPct)})\n` +
+    `Nifty bias: ${n.bias} — ${n.bull} bullish vs ${n.bear} bearish signals.\n\n` +
+    `NIFTY SIGNALS:\n${sigLines}\n\n` +
+    `Expected range for ${when} (±1 ATR): ₹${fmtINR(n.downside, 0)} – ₹${fmtINR(n.upside, 0)}  (ATR ${fmtINR(n.atr, 0)} = ${n.atrPct.toFixed(2)}%)\n` +
+    `Over the last 60 sessions this range held ${hit}.\n\n` +
+    `Note: computed from standard formulas (ATR, pivots, moving averages, RSI) — not an AI prediction.`;
+}
+
+function generateStrategyText(d, risk, lang) {
+  const n = d.nifty, p = n.pivots, a = n.atr;
+  const r0 = v => Math.round(v);
+  let lines;
+  if (risk === 'intraday') {
+    lines = {
+      long: `Above pivot ${r0(p.p)} → target R1 ${r0(p.r1)}, stop ${r0(p.p - 0.3 * a)}`,
+      short: `Below pivot ${r0(p.p)} → target S1 ${r0(p.s1)}, stop ${r0(p.p + 0.3 * a)}`
+    };
+  } else if (risk === 'beginner') {
+    lines = {
+      long: `Wait for a daily close above R1 ${r0(p.r1)} before buying; stop below pivot ${r0(p.p)}`,
+      short: `A daily close below S1 ${r0(p.s1)} = stay out / reduce risk`
+    };
+  } else {
+    lines = {
+      long: `Above R1 ${r0(p.r1)} → target R2 ${r0(p.r2)}, stop ${r0(p.r1 - a)} (1 ATR)`,
+      short: `Below S1 ${r0(p.s1)} → target S2 ${r0(p.s2)}, stop ${r0(p.s1 + a)} (1 ATR)`
+    };
+  }
+  const head = `📊 LEVEL-BASED PLAN (${risk.toUpperCase()}) · NIFTY 50 CMP ₹${fmtINR(n.current, 1)}\n` +
+    `Pivot ${r0(p.p)} · R1 ${r0(p.r1)} · R2 ${r0(p.r2)} · S1 ${r0(p.s1)} · S2 ${r0(p.s2)} · ATR ${r0(a)}\n\n`;
+  if (lang === 'hi') {
+    return head + `🟢 LONG: ${lines.long}\n🔴 SHORT: ${lines.short}\n\n⚠️ Ye levels formula se bane hain, signal nahi. News par market reverse ho sakta hai — SL zaroor lagayein.`;
+  }
+  return head + `🟢 LONG: ${lines.long}\n🔴 SHORT: ${lines.short}\n\n⚠️ These are formula-derived levels, not trade signals. Markets can reverse on news — always use a stop loss.`;
+}
+
+// ═══════════════════════════════════════════
+// POPULATE UI
+// ═══════════════════════════════════════════
+function renderSpark(id, spark) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (!spark || !spark.length) { el.innerHTML = ''; return; }
+  const max = Math.max(...spark.map(s => s.mag)) || 1;
+  el.innerHTML = spark.map(s => `<div class="bar ${s.up ? 'up' : 'dn'}" style="height:${(6 + (s.mag / max) * 24).toFixed(0)}px" title="${s.up ? '+' : '-'}${(s.mag * 100).toFixed(2)}%"></div>`).join('');
+  el.title = 'Last 14 daily moves (bar height = size of move)';
+}
+
+function changeHtml(pts, pct) {
+  if (pct == null || isNaN(pct)) return '';
+  const up = pct >= 0;
+  const ptsStr = pts != null && !isNaN(pts) ? `${up ? '▲ +' : '▼ -'}${Math.abs(pts).toFixed(2)} ` : (up ? '▲ ' : '▼ ');
+  return `<span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${up ? 'green' : 'red'})">${ptsStr}(${up ? '+' : ''}${pct.toFixed(2)}%)</span>`;
+}
+
+function fillCard(prefix, a, opts = {}) {
+  const money = opts.money || (v => `₹${fmtINR(v, 0)}`);
+  const set = (id, v) => { const el = document.getElementById(prefix + id); if (el) el.textContent = v; };
+  const cur = document.getElementById(opts.currentId || `${prefix}-current`);
+  if (!a) {
+    if (cur) cur.textContent = 'Current: data unavailable';
+    return;
+  }
+  if (cur) cur.innerHTML = `${a.isLiveQuote ? 'Current' : 'Last close'}: ${opts.currentText || '₹' + fmtINR(a.current)} ${changeHtml(a.pts, a.dayPct)} ${freshnessNote(a.quote)}`;
+  set(opts.up || '-up', money(a.upside));
+  set(opts.dn || '-dn', money(a.downside));
+  set(opts.upPct || '-up-pct', `+${a.atrPct.toFixed(2)}%`);
+  set(opts.dnPct || '-dn-pct', `-${a.atrPct.toFixed(2)}%`);
+  set(opts.res || '-res', money(a.pivots.r1));
+  set(opts.sup || '-sup', money(a.pivots.s1));
+  const hit = a.hitRate ? a.hitRate.pct : 0;
+  set(opts.conf || '-conf', a.hitRate ? `${hit}%` : '--');
+  const bar = document.getElementById(prefix + (opts.confBar || '-conf-bar'));
+  if (bar) bar.style.width = hit + '%';
+  const tag = document.getElementById(opts.tagId || `${prefix}-tag`);
+  if (tag) {
+    tag.textContent = a.bias;
+    tag.className = 'tag ' + (a.bias === 'BULLISH' ? 'bull' : a.bias === 'BEARISH' ? 'bear' : '');
+    tag.title = `${a.bull} bullish / ${a.bear} bearish signals`;
+  }
+  renderSpark(opts.chartId || `${prefix}-chart`, a.spark);
+}
+
+function populateForecast(data) {
+  const n = data.nifty, s = data.sensex;
+  // Sensex & Nifty cards use short ids (s-up, n-up, ...)
+  fillCard('s', s, { currentId: 'sensex-current', tagId: 'sensex-tag', chartId: 's-chart' });
+  fillCard('n', n, { currentId: 'nifty-current', tagId: 'nifty-tag', chartId: 'n-chart' });
+  lastKnownSensexPrice = s.current;
+  lastKnownNiftyPrice = n.current;
+
+  [['gold', data.gold], ['crude', data.crude], ['usdinr', data.usdinr]].forEach(([id, a]) => {
+    const money = v => (a?.prefix || '') + fmtINR(v, 2);
+    fillCard(id, a, { money, currentText: a ? money(a.current) : '' });
+  });
+
+  // Ticker
+  tickerData[0] = { name: 'SENSEX', val: fmtINR(s.current), chg: fmtPct(s.dayPct), up: s.dayPct >= 0 };
+  tickerData[1] = { name: 'NIFTY 50', val: fmtINR(n.current), chg: fmtPct(n.dayPct), up: n.dayPct >= 0 };
+  data.global_markets.forEach(fg => {
+    const t = tickerData.find(x => x.name === fg.name);
+    if (t) { t.val = fg.val; t.chg = fmtPct(fg.change); t.up = fg.change >= 0; }
+  });
+  buildTicker();
+
+  setGauge(data.sentiment_score);
+  document.getElementById('sent-reason').innerHTML = data.sentiment_reason;
+
+  document.getElementById('stat-bull').textContent = `${n.bull + s.bull}/${n.signals.length + s.signals.length}`;
+  document.getElementById('stat-bear').textContent = `${n.bear + s.bear}/${n.signals.length + s.signals.length}`;
+  document.getElementById('stat-global').textContent = data.majorsTotal ? `${data.majorsUp}/${data.majorsTotal}` : '--';
+  document.getElementById('stat-news').textContent = data.news.length || '--';
+
+  // Sector performance
+  const sectors = data.global_markets.filter(g => g.country === 'SECTOR');
+  document.getElementById('sector-body').innerHTML = sectors.length ? sectors.map(sec => {
+    const q = { sym: sec.sym, pct: sec.change, pts: sec.changePts, stale: sec.stale, delayed: sec.delayed, ageMin: sec.ageMin, asOf: sec.asOf, source: sec.source };
+    return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:8px;">${sectorRowInner(sec.name, sec.val, q)}</div>`;
+  }).join('') : '<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);text-align:center;padding:20px">Live sector quotes unavailable.</div>';
+
+  const globals = data.global_markets.filter(g => g.country !== 'SECTOR');
+  document.getElementById('markets-body').innerHTML = globals.length ? globals.map(m => `
+    <tr>
+      <td><div class="market-name">${m.name}</div><div class="market-country">${m.country}</div></td>
+      <td class="market-price">${m.val}</td>
+      <td class="${m.change >= 0 ? 'val-up' : 'val-dn'}">${m.change >= 0 ? '▲' : '▼'} ${Math.abs(m.change).toFixed(2)}%</td>
+      <td><span class="tag ${m.impact === 'BULLISH' ? 'bull' : m.impact === 'BEARISH' ? 'bear' : ''}" style="font-size:8px">${m.impact}</span></td>
+    </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted)">Live global quotes unavailable.</td></tr>';
+
+  // Key levels (pivots + indicators) — replaces the old invented F&O numbers
+  const levelBlock = (title, a) => {
+    const p = a.pivots, r0 = v => fmtINR(v, 0);
+    return `
+    <div class="fno-section">
+      <div class="fno-title">${title} — PIVOTS (from ${a.basedOn})</div>
+      <div class="level-row"><span class="level-type">R2</span><span class="level-val level-call">${r0(p.r2)}</span></div>
+      <div class="level-row"><span class="level-type">R1</span><span class="level-val level-call">${r0(p.r1)}</span></div>
+      <div class="level-row"><span class="level-type">Pivot</span><span class="level-val level-target">${r0(p.p)}</span></div>
+      <div class="level-row"><span class="level-type">S1</span><span class="level-val level-put">${r0(p.s1)}</span></div>
+      <div class="level-row"><span class="level-type">S2</span><span class="level-val level-put">${r0(p.s2)}</span></div>
+      <div class="level-row"><span class="level-type">ATR(14)</span><span class="level-val level-sl">${r0(a.atr)} (${a.atrPct.toFixed(2)}%)</span></div>
+      <div class="level-row"><span class="level-type">20-DMA / 50-DMA</span><span class="level-val">${r0(a.sma20)} / ${r0(a.sma50)}</span></div>
+      <div class="level-row"><span class="level-type">RSI(14)</span><span class="level-val">${a.rsi.toFixed(1)}</span></div>
+    </div>`;
+  };
+  document.getElementById('fno-content').innerHTML = levelBlock('NIFTY 50', n) + levelBlock('SENSEX', s) +
+    `<div style="grid-column:1/-1;font-family:var(--mono);font-size:9px;color:var(--text-muted);text-align:center">Classic floor pivots: P=(H+L+C)/3, R1=2P−L, S1=2P−H, R2=P+(H−L), S2=P−(H−L). Option-chain data (max pain, OI) is not included.</div>`;
+
+  // Real headlines (not scored)
+  const ago = t => {
+    if (!t) return '';
+    const m = Math.round((Date.now() / 1000 - t) / 60);
+    return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
+  };
+  document.getElementById('news-grid').innerHTML = data.news.length ? data.news.slice(0, 9).map(item => `
+    <a class="news-card" href="${escapeHTML(item.link)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:block">
+      <div class="news-source">${escapeHTML(item.publisher || 'NEWS')} ${item.time ? '· ' + ago(item.time) : ''}</div>
+      <div class="news-headline">${escapeHTML(item.title)}</div>
+    </a>`).join('') :
+    '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:11px;padding:40px 0">Headlines unavailable right now.</div>';
+
+  const stamp = new Date(data.fetchedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
+  document.getElementById('last-updated').textContent = `Last Updated: ${stamp} IST${data.fromCache ? ' (cached)' : ''}`;
+}
+
+// ═══════════════════════════════════════════
+// LIVE AUTO-REFRESH & FLASH ENGINE
+// ═══════════════════════════════════════════
+async function updateLiveQuotesOnly() {
+  if (isLiveUpdating) return;
+  const liveToggle = document.getElementById('liveToggle');
+  if (liveToggle && !liveToggle.checked) return;
+
+  isLiveUpdating = true;
+  const syncBadge = document.getElementById('sync-status');
+  if (syncBadge) syncBadge.textContent = 'SYNCING...';
+
+  try {
+    const liveDataArray = await fetchAllMarketData();
+    if (liveDataArray && liveDataArray.length > 0) {
+      applyLiveQuotesUpdate(liveDataArray);
+      const timeStr = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
+      const lastUp = document.getElementById('last-updated');
+      if (lastUp) lastUp.textContent = 'Last Updated: ' + timeStr + ' IST';
+      if (syncBadge) syncBadge.textContent = 'LIVE SYNC (' + timeStr.split(' ')[0] + ')';
+    }
+    if (portfolio && portfolio.length > 0) {
+      loadPortfolio(true);
+    }
+  } catch (err) {
+    console.warn('Background quote sync error:', err.message);
+    if (syncBadge) syncBadge.textContent = 'SYNC RETRYING';
+  } finally {
+    isLiveUpdating = false;
+  }
+}
+
+function applyLiveQuotesUpdate(liveDataArray) {
+  parseAllQuotes(liveDataArray).forEach(parsed => {
+    const sym = parsed.sym;
+
+    if (sym === '^BSESN') {
+      const sc = parsed.price;
+      const sPts = parsed.pts;
+      const sPct = parsed.pct;
+      const sIsUp = sPts >= 0;
+      const sEl = document.getElementById('sensex-current');
+      if (sEl) {
+        const sFormatted = sc.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const sSign = sIsUp ? '▲ +' : '▼ -';
+        sEl.innerHTML = `Current: ₹${sFormatted} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${sIsUp ? 'green' : 'red'})">${sSign}${Math.abs(sPts).toFixed(2)} (${sIsUp ? '+' : ''}${sPct.toFixed(2)}%)</span> ${freshnessNote(parsed)}`;
+        if (lastKnownSensexPrice !== null && lastKnownSensexPrice !== sc) {
+          sEl.classList.remove('price-flash-up', 'price-flash-dn');
+          void sEl.offsetWidth; // Force reflow
+          sEl.classList.add(sc > lastKnownSensexPrice ? 'price-flash-up' : 'price-flash-dn');
+        }
+      }
+      lastKnownSensexPrice = sc;
+      tickerData[0] = {
+        name: 'SENSEX',
+        val: sc.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        chg: (sPct >= 0 ? '+' : '') + sPct.toFixed(2) + '%',
+        up: sPct >= 0
+      };
+    } else if (sym === '^NSEI') {
+      const nc = parsed.price;
+      const nPts = parsed.pts;
+      const nPct = parsed.pct;
+      const nIsUp = nPts >= 0;
+      const nEl = document.getElementById('nifty-current');
+      if (nEl) {
+        const nFormatted = nc.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const nSign = nIsUp ? '▲ +' : '▼ -';
+        nEl.innerHTML = `Current: ₹${nFormatted} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${nIsUp ? 'green' : 'red'})">${nSign}${Math.abs(nPts).toFixed(2)} (${nIsUp ? '+' : ''}${nPct.toFixed(2)}%)</span> ${freshnessNote(parsed)}`;
+        if (lastKnownNiftyPrice !== null && lastKnownNiftyPrice !== nc) {
+          nEl.classList.remove('price-flash-up', 'price-flash-dn');
+          void nEl.offsetWidth; // Force reflow
+          nEl.classList.add(nc > lastKnownNiftyPrice ? 'price-flash-up' : 'price-flash-dn');
+        }
+      }
+      lastKnownNiftyPrice = nc;
+      tickerData[1] = {
+        name: 'NIFTY 50',
+        val: nc.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }),
+        chg: (nPct >= 0 ? '+' : '') + nPct.toFixed(2) + '%',
+        up: nPct >= 0
+      };
+    } else {
+      const match = globalsList.find(g => g.sym === sym);
+      if (match) {
+        const tIdx = tickerData.findIndex(t => t.name === match.name);
+        const valStr = match.prefix + (parsed.price > 1000 ? parsed.price.toLocaleString('en-IN', { maximumFractionDigits: 2, minimumFractionDigits: 2 }) : parsed.price.toFixed(2));
+        if (tIdx > -1) {
+          tickerData[tIdx].val = valStr;
+          tickerData[tIdx].chg = parsed.stale ? 'STALE' : (parsed.pct >= 0 ? '+' : '') + parsed.pct.toFixed(2) + '%';
+          tickerData[tIdx].up = parsed.pct >= 0;
+        }
+        if (match.country === 'SECTOR') {
+          const sectorEls = document.querySelectorAll('#sector-body > div');
+          sectorEls.forEach(row => {
+            if (row.textContent.includes(match.name)) {
+              row.innerHTML = sectorRowInner(match.name, valStr, parsed);
+            }
+          });
+        }
+        if (match.name === 'GOLD') popExtraCardLive('gold', valStr, parsed.pct, parsed.pts);
+        if (match.name === 'CRUDE OIL') popExtraCardLive('crude', valStr, parsed.pct, parsed.pts);
+        if (match.name === 'USD/INR') popExtraCardLive('usdinr', valStr, parsed.pct, parsed.pts);
+      }
+    }
+  });
+  buildTicker();
+}
+
+function popExtraCardLive(id, valStr, pct, pts) {
+  const el = document.getElementById(`${id}-current`);
+  if (!el) return;
+  const isUp = pct >= 0;
+  el.innerHTML = `Current: ${valStr} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${isUp ? 'green' : 'red'})">${isUp ? '▲ +' : '▼ -'}${Math.abs(pts).toFixed(2)} (${isUp ? '+' : ''}${pct.toFixed(2)}%)</span>`;
+}
+
+async function triggerManualRefresh() {
+  const spinHeader = document.getElementById('quick-refresh-icon');
+  const spinMain = document.getElementById('main-refresh-icon');
+  if (spinHeader) spinHeader.classList.add('spinning');
+  if (spinMain) spinMain.classList.add('spinning');
+
+  try {
+    await updateLiveQuotesOnly();
+  } finally {
+    setTimeout(() => {
+      if (spinHeader) spinHeader.classList.remove('spinning');
+      if (spinMain) spinMain.classList.remove('spinning');
+    }, 600);
+  }
+}
+
+function handleLiveToggleChange() {
+  const liveToggle = document.getElementById('liveToggle');
+  const syncBadge = document.getElementById('sync-status');
+  if (liveToggle && liveToggle.checked) {
+    if (!autoRefreshTimer) {
+      autoRefreshTimer = setInterval(updateLiveQuotesOnly, 15000);
+    }
+    if (syncBadge) syncBadge.textContent = 'LIVE SYNC (15s)';
+    updateLiveQuotesOnly();
+  } else {
+    if (autoRefreshTimer) {
+      clearInterval(autoRefreshTimer);
+      autoRefreshTimer = null;
+    }
+    if (syncBadge) syncBadge.textContent = 'PAUSED';
+  }
+}
+
+// ═══════════════════════════════════════════
+// MAIN RUN FUNCTION
+// ═══════════════════════════════════════════
+function renderTextOutputs(data) {
+  const lang = document.getElementById('lang-toggle')?.value || 'en';
+  const risk = document.getElementById('risk-mode')?.value || 'swing';
+  const pre = txt => `<pre style="font-family:var(--mono);font-size:11px;line-height:1.9;color:var(--text-dim);white-space:pre-wrap">${escapeHTML(txt)}</pre>`;
+  const cacheNote = data.fromCache ? `⚠️ Showing cached data from ${new Date(data.fetchedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST — live data could not be loaded.\n\n` : '';
+  document.getElementById('analysis-output').innerHTML = pre(cacheNote + buildAnalysisText(data, lang));
+  document.getElementById('strategy-output').innerHTML = pre(generateStrategyText(data, risk, lang));
+}
+
+async function runAnalysis() {
+  const btn = document.getElementById('analyzeBtn');
+  const thinking = document.getElementById('thinking');
+  const output = document.getElementById('analysis-output');
+  const useLive = document.getElementById('liveToggle') && document.getElementById('liveToggle').checked;
+
+  btn.disabled = true;
+  btn.innerHTML = '<span class="btn-icon">⏳</span> FETCHING DATA...';
+  thinking.classList.add('show');
+
+  try {
+    let data;
+    try {
+      data = await getForecastData(useLive);
+    } catch (err) {
+      const cached = JSON.parse(localStorage.getItem('mo-last-forecast') || 'null');
+      if (!cached || !cached.nifty) throw err;
+      data = { ...cached, fromCache: true };
+    }
+    window.lastForecastData = data;
+    populateForecast(data);
+    renderTextOutputs(data);
+  } catch (err) {
+    output.innerHTML = `<span style="color:var(--red);font-family:var(--mono);font-size:11px">${escapeHTML(err.message)}<br><br>Nothing is simulated — the dashboard only shows real data. Try 🔄 again in a minute.</span>`;
+  }
+
+  thinking.classList.remove('show');
+  btn.disabled = false;
+  btn.innerHTML = '<span class="btn-icon">🔮</span> RUN ANALYSIS — MARKET OUTLOOK';
+}
+
+function onConfigChange() {
+  if (!window.lastForecastData) {
+    runAnalysis();
+    return;
+  }
+  renderTextOutputs(window.lastForecastData);
+}
+
+// Init visuals
+setGauge(50);
+
+// ═══════════════════════════════════════════
+// ⏰ MARKET HOURS STATUS & COUNTDOWN
+// ═══════════════════════════════════════════
+function updateMarketStatus() {
+  const now = new Date();
+  const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
+  const h = ist.getHours(), m = ist.getMinutes(), day = ist.getDay();
+  const mins = h * 60 + m;
+  const el = document.getElementById('mkt-status');
+  const cdEl = document.getElementById('stat-countdown');
+  const cdLabel = document.getElementById('stat-countdown-label');
+
+  const isWeekday = day >= 1 && day <= 5;
+  const preStart = 540, mktOpen = 555, mktClose = 930; // 9:00, 9:15, 15:30
+
+  if (!isWeekday) {
+    el.className = 'mkt-status closed';
+    el.innerHTML = '🔴 WEEKEND';
+    cdEl.textContent = 'MON';
+    cdLabel.textContent = 'Opens Monday';
+    return;
+  }
+
+  if (mins < preStart) {
+    el.className = 'mkt-status closed';
+    el.innerHTML = '🔴 CLOSED';
+    const diff = preStart - mins;
+    cdEl.textContent = `${Math.floor(diff / 60)}h ${diff % 60}m`;
+    cdLabel.textContent = 'Pre-Market In';
+  } else if (mins >= preStart && mins < mktOpen) {
+    el.className = 'mkt-status pre';
+    el.innerHTML = '🟡 PRE-MARKET';
+    const diff = mktOpen - mins;
+    cdEl.textContent = `${diff}m`;
+    cdLabel.textContent = 'Opens In';
+  } else if (mins >= mktOpen && mins < mktClose) {
+    el.className = 'mkt-status open';
+    el.innerHTML = '🟢 MARKET OPEN';
+    const diff = mktClose - mins;
+    cdEl.textContent = `${Math.floor(diff / 60)}h ${diff % 60}m`;
+    cdLabel.textContent = 'Closes In';
+  } else {
+    el.className = 'mkt-status closed';
+    el.innerHTML = '🔴 CLOSED';
+    cdEl.textContent = 'TMW';
+    cdLabel.textContent = 'Opens Tomorrow';
+  }
+}
+setInterval(updateMarketStatus, 10000);
+updateMarketStatus();
+
+// ═══════════════════════════════════════════
+// 📊 TRADINGVIEW CHART WIDGET
+// ═══════════════════════════════════════════
+function initTVChart(sym) {
+  const symbol = sym || document.getElementById('chart-symbol')?.value || 'BSE:SENSEX';
+  const container = document.getElementById('tv-chart');
+  if (!container) return;
+
+  const selectEl = document.getElementById('chart-symbol');
+  if (selectEl && sym) {
+    let opt = Array.from(selectEl.options).find(o => o.value === symbol);
+    if (!opt) {
+      opt = document.createElement('option');
+      opt.value = symbol;
+      opt.textContent = symbol.replace('BSE:', '').replace('NSE:', '') + ' (Active)';
+      selectEl.appendChild(opt);
+    }
+    selectEl.value = symbol;
+  }
+
+  const theme = document.documentElement.getAttribute('data-theme') || 'dark';
+  const isDark = theme !== 'light';
+  container.innerHTML = '';
+  const script = document.createElement('script');
+  script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';
+  script.async = true;
+  let bgColor, gridColor;
+  if (theme === 'light') {
+    bgColor = 'rgba(246,248,251,1)';
+    gridColor = 'rgba(214,222,232,0.4)';
+  } else if (theme === 'aurora' || theme === 'matrix') {
+    bgColor = 'rgba(9,17,31,1)';
+    gridColor = 'rgba(42,58,82,0.4)';
+  } else {
+    bgColor = 'rgba(8,10,18,1)';
+    gridColor = 'rgba(38,50,71,0.3)';
+  }
+  script.innerHTML = JSON.stringify({
+    "autosize": true,
+    "symbol": symbol,
+    "interval": "D",
+    "timezone": "Asia/Kolkata",
+    "theme": isDark ? "dark" : "light",
+    "style": "1",
+    "locale": "en",
+    "backgroundColor": bgColor,
+    "gridColor": gridColor,
+    "hide_top_toolbar": false,
+    "hide_legend": false,
+    "allow_symbol_change": false,
+    "save_image": false,
+    "calendar": false,
+    "support_host": "https://www.tradingview.com",
+    "width": "100%",
+    "height": "420"
+  });
+  const wrapper = document.createElement('div');
+  wrapper.className = 'tradingview-widget-container';
+  wrapper.style.height = '420px';
+  wrapper.style.width = '100%';
+  const inner = document.createElement('div');
+  inner.className = 'tradingview-widget-container__widget';
+  inner.style.height = '100%';
+  inner.style.width = '100%';
+  wrapper.appendChild(inner);
+  wrapper.appendChild(script);
+  container.appendChild(wrapper);
+}
+// Re-init chart on theme change
+const origToggle = toggleTheme;
+toggleTheme = function () {
+  origToggle();
+  setTimeout(initTVChart, 300);
+};
+document.addEventListener('DOMContentLoaded', () => setTimeout(initTVChart, 500));
+
+// ═══════════════════════════════════════════
+// 🔍 STOCK SEARCH
+// ═══════════════════════════════════════════
+const STOCK_MAP = {
+  'RELIANCE': 'RELIANCE.NS', 'TCS': 'TCS.NS', 'INFY': 'INFY.NS', 'HDFCBANK': 'HDFCBANK.NS',
+  'ICICIBANK': 'ICICIBANK.NS', 'SBIN': 'SBIN.NS', 'BHARTIARTL': 'BHARTIARTL.NS', 'ITC': 'ITC.NS',
+  'KOTAKBANK': 'KOTAKBANK.NS', 'LT': 'LT.NS', 'HINDUNILVR': 'HINDUNILVR.NS', 'AXISBANK': 'AXISBANK.NS',
+  'BAJFINANCE': 'BAJFINANCE.NS', 'MARUTI': 'MARUTI.NS', 'TITAN': 'TITAN.NS', 'SUNPHARMA': 'SUNPHARMA.NS',
+  'ULTRACEMCO': 'ULTRACEMCO.NS', 'NTPC': 'NTPC.NS', 'WIPRO': 'WIPRO.NS', 'ADANIENT': 'ADANIENT.NS',
+  'TATAMOTORS': 'TATAMOTORS.NS', 'ONGC': 'ONGC.NS', 'TATASTEEL': 'TATASTEEL.NS', 'POWERGRID': 'POWERGRID.NS',
+  'HCLTECH': 'HCLTECH.NS', 'ASIANPAINT': 'ASIANPAINT.NS', 'NESTLEIND': 'NESTLEIND.NS', 'JSWSTEEL': 'JSWSTEEL.NS',
+  'TECHM': 'TECHM.NS', 'CIPLA': 'CIPLA.NS', 'BAJAJFINSV': 'BAJAJFINSV.NS', 'DRREDDY': 'DRREDDY.NS',
+  'TATACONSUM': 'TATACONSUM.NS', 'HEROMOTOCO': 'HEROMOTOCO.NS', 'INDUSINDBK': 'INDUSINDBK.NS',
+  'COALINDIA': 'COALINDIA.NS', 'EICHERMOT': 'EICHERMOT.NS', 'DIVISLAB': 'DIVISLAB.NS',
+  'HDFC': 'HDFC.NS', 'GRASIM': 'GRASIM.NS', 'APOLLOHOSP': 'APOLLOHOSP.NS', 'BPCL': 'BPCL.NS',
+  'BAJAJ-AUTO': 'BAJAJ-AUTO.NS', 'BRITANNIA': 'BRITANNIA.NS', 'SHRIRAMFIN': 'SHRIRAMFIN.NS',
+  'TRENT': 'TRENT.NS', 'ZOMATO': 'ZOMATO.NS', 'PAYTM': 'PAYTM.NS', 'IRCTC': 'IRCTC.NS',
+  'NIFTY 50': '^NSEI', 'SENSEX': '^BSESN'
+};
+function mapToTVSymbol(sym) {
+  if (!sym) return 'BSE:SENSEX';
+  if (sym === '^NSEI' || sym === 'NIFTY' || sym === 'NIFTY 50') return 'NSE:NIFTY';
+  if (sym === '^BSESN' || sym === 'SENSEX') return 'BSE:SENSEX';
+  if (sym === '^NSEBANK' || sym === 'BANKNIFTY') return 'NSE:BANKNIFTY';
+  if (sym.endsWith('.NS')) return 'NSE:' + sym.replace('.NS', '');
+  if (sym.endsWith('.BO')) return 'BSE:' + sym.replace('.BO', '');
+  if (sym.includes(':')) return sym;
+  return 'NSE:' + sym;
+}
+
+let searchDebounce = null;
+function onSearchInput() {
+  clearTimeout(searchDebounce);
+  const val = document.getElementById('stock-search').value.trim();
+  if (!val) {
+    document.getElementById('search-results').classList.remove('show');
+    return;
+  }
+  searchDebounce = setTimeout(() => {
+    searchStock();
+  }, 350);
+}
+
+async function searchStock() {
+  const q = document.getElementById('stock-search').value.trim();
+  const results = document.getElementById('search-results');
+  if (!q) { results.classList.remove('show'); return; }
+
+  results.innerHTML = '<div class="search-result-item"><span class="sr-detail">Searching...</span></div>';
+  results.classList.add('show');
+
+  try {
+    let matches = [];
+    const timestamp = Date.now();
+    if (API_BASE) {
+      try {
+        const searchData = await apiJSON(`/api/search?q=${encodeURIComponent(q)}&_t=${timestamp}`);
+        if (searchData.quotes && searchData.quotes.length > 0) {
+          matches = searchData.quotes.filter(q => q.quoteType === 'EQUITY' || q.quoteType === 'INDEX').slice(0, 5);
+        }
+      } catch (apiErr) {
+        console.warn('Backend search API failed, falling back to local map:', apiErr);
+      }
+    }
+
+    if (matches.length === 0) {
+      const localMatches = Object.keys(STOCK_MAP).filter(k => k.includes(q.toUpperCase())).slice(0, 5);
+      matches = localMatches.map(k => ({ shortname: k, symbol: STOCK_MAP[k] }));
+    }
+
+    if (matches.length === 0) {
+      results.innerHTML = '<div class="search-result-item"><span class="sr-name">No results found</span></div>';
+      return;
+    }
+
+    const symbols = matches.map(m => m.symbol).join(',');
+    let quoteList = [];
+    try {
+      if (API_BASE) {
+        const data = await apiJSON(`/api/quotes?symbols=${encodeURIComponent(symbols)}&_t=${timestamp}`);
+        quoteList = data.result || [];
+      } else {
+        const res = await fetch(`${LEGACY_PROXY}/?url=${encodeURIComponent(`https://query1.finance.yahoo.com/v7/finance/spark?symbols=${symbols}&range=1d&interval=1m&_nocache=${timestamp}`)}&_t=${timestamp}`).then(r => r.json());
+        quoteList = res.spark?.result || [];
+      }
+    } catch (qErr) {
+      console.warn('Could not fetch quote spark for search matches:', qErr);
+    }
+
+    let html = '';
+    matches.forEach(match => {
+      const sym = match.symbol;
+      const name = match.shortname || match.longname || match.symbol;
+      const spark = quoteList.find(r => r.symbol === sym);
+      const parsed = parseSparkItem(spark);
+      const tvSymbol = mapToTVSymbol(sym);
+
+      if (parsed && parsed.price) {
+        const price = parsed.price.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const change = parsed.pct.toFixed(2);
+        const isUp = parsed.pct >= 0;
+        html += `<div class="search-result-item" style="cursor:pointer" onclick="document.getElementById('stock-search').value=''; document.getElementById('search-results').classList.remove('show'); initTVChart('${tvSymbol}'); window.scrollTo({top: document.getElementById('tv-chart').offsetTop - 100, behavior: 'smooth'});">
+          <div class="sr-name">${escapeHTML(name)} <span style="font-size:10px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
+          <div class="sr-row">
+            <span class="sr-price">₹${price}</span>
+            <span class="sr-change" style="color:var(--${isUp ? 'green' : 'red'})">${isUp ? '▲ +' : '▼ -'}${Math.abs(change)}%</span>
+          </div>
+          <div class="sr-detail">Click to view TradingView chart</div>
+        </div>`;
+      } else {
+        html += `<div class="search-result-item" style="cursor:pointer" onclick="document.getElementById('stock-search').value=''; document.getElementById('search-results').classList.remove('show'); initTVChart('${tvSymbol}'); window.scrollTo({top: document.getElementById('tv-chart').offsetTop - 100, behavior: 'smooth'});">
+          <div class="sr-name">${escapeHTML(name)} <span style="font-size:10px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
+          <div class="sr-detail">Click to view TradingView chart</div>
+        </div>`;
+      }
+    });
+    results.innerHTML = html || '<div class="search-result-item"><span class="sr-detail">No data available</span></div>';
+  } catch (e) {
+    results.innerHTML = '<div class="search-result-item"><span class="sr-detail" style="color:var(--red)">Fetch error</span></div>';
+  }
+}
+// Close search on click outside
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-wrap')) {
+    document.getElementById('search-results').classList.remove('show');
+  }
+});
+
+// ═══════════════════════════════════════════
+// 🤖 AI CHATBOT (GEMINI API)
+// ═══════════════════════════════════════════
+let chatHistory = [];
+
+function escapeHTML(value) {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function usePrompt(text) {
+  document.getElementById('chat-input').value = text;
+  sendChat();
+}
+
+function toggleChat() {
+  const w = document.getElementById('chat-window');
+  w.classList.toggle('show');
+}
+
+async function sendChat() {
+  const input = document.getElementById('chat-input');
+  const msg = input.value.trim();
+  if (!msg) return;
+
+  const msgs = document.getElementById('chat-messages');
+  msgs.innerHTML += `<div class="chat-msg user">${escapeHTML(msg)}</div>`;
+  input.value = '';
+  msgs.scrollTop = msgs.scrollHeight;
+
+  const typingId = 'typing-' + Date.now();
+  msgs.innerHTML += `<div class="chat-typing" id="${typingId}">AI is thinking...</div>`;
+  msgs.scrollTop = msgs.scrollHeight;
+
+  chatHistory.push({ role: 'user', content: msg });
+
+  try {
+    if (!API_BASE) {
+      throw new Error('Backend API URL is not set. Please deploy the Cloudflare Worker and set mo-api-base first.');
+    }
+
+    const currentLang = document.getElementById('lang-toggle')?.value || 'en';
+    const data = await apiJSON('/api/chat', {
+      method: 'POST',
+      body: JSON.stringify({ 
+        messages: chatHistory.slice(-12),
+        lang: currentLang
+      })
+    });
+
+    document.getElementById(typingId)?.remove();
+
+    let reply = data.reply || 'Sorry, I could not generate an answer. Please try again.';
+    chatHistory.push({ role: 'assistant', content: reply });
+    reply = escapeHTML(reply).replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\*(.*?)\*/g, '<i>$1</i>').replace(/\n/g, '<br>');
+
+    msgs.innerHTML += `<div class="chat-msg bot">${reply}</div>`;
+  } catch (e) {
+    document.getElementById(typingId)?.remove();
+    chatHistory.pop();
+    msgs.innerHTML += `<div class="chat-msg bot" style="color:var(--red)">Error: ${e.message}</div>`;
+  }
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+// Remove Service Worker & Clear Caches (Fixes stale content issue)
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.getRegistrations().then(function(registrations) {
+    for (let registration of registrations) {
+      registration.unregister();
+    }
+  });
+}
+if ('caches' in window) {
+  caches.keys().then(function(names) {
+    for (let name of names) caches.delete(name);
+  });
+}
+function buildExtraCard(id, title, colorHex) {
+  return `
+    <div class="panel forecast-card" id="${id}-panel">
+      <div class="panel-header">
+        <div class="panel-title">
+          <span class="dot" style="background:${colorHex}"></span>
+          ${title} — OUTLOOK
+        </div>
+        <div class="tag" id="${id}-tag">ANALYZING...</div>
+      </div>
+      <div class="forecast-body">
+        <div class="index-name" style="color:${colorHex};text-shadow:0 0 10px ${colorHex}55">${title}</div>
+        <div class="current-val" id="${id}-current">Current: Loading...</div>
+
+        <div class="forecast-row">
+          <div class="f-box up">
+            <div class="f-label">▲ RANGE HIGH (+1 ATR)</div>
+            <div class="f-val up" id="${id}-up">--</div>
+            <div class="f-pct up" id="${id}-up-pct">+0.00%</div>
+          </div>
+          <div class="f-box dn">
+            <div class="f-label">▼ RANGE LOW (−1 ATR)</div>
+            <div class="f-val dn" id="${id}-dn">--</div>
+            <div class="f-pct dn" id="${id}-dn-pct">-0.00%</div>
+          </div>
+        </div>
+
+        <div class="forecast-row">
+          <div class="f-box" style="border-color:rgba(255,171,0,0.3)">
+            <div class="f-label" style="color:var(--amber)">🎯 R1 RESISTANCE</div>
+            <div class="f-val" style="color:var(--amber)" id="${id}-res">--</div>
+          </div>
+          <div class="f-box" style="border-color:rgba(124,77,255,0.3)">
+            <div class="f-label" style="color:var(--purple)">🛡 S1 SUPPORT</div>
+            <div class="f-val" style="color:var(--purple)" id="${id}-sup">--</div>
+          </div>
+        </div>
+
+        <div class="confidence-section">
+          <div class="conf-label">
+            <span title="How often the next session stayed inside close ± ATR over the last 60 sessions">RANGE HIT-RATE (60D)</span>
+            <span class="conf-val" id="${id}-conf">--%</span>
+          </div>
+          <div class="conf-bar-wrap">
+            <div class="conf-bar" id="${id}-conf-bar" style="width:0%; background: linear-gradient(90deg, #333, ${colorHex}); box-shadow: 0 0 10px ${colorHex}88"></div>
+          </div>
+        </div>
+
+        <div class="mini-chart" id="${id}-chart"></div>
+      </div>
+    </div>
+  `;
+}
+
+document.getElementById('extra-cards').innerHTML = 
+  buildExtraCard('gold', 'GOLD', 'var(--amber)') +
+  buildExtraCard('crude', 'CRUDE OIL', 'var(--text-muted)') +
+  buildExtraCard('usdinr', 'USD/INR', 'var(--green)');
+
+// Automatically fetch live market data on page load and start 15s live auto-update loop
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(() => {
+    console.log("🚀 Automatically fetching live market data on page load...");
+    runAnalysis();
+    // Start 15s background auto-update ticker loop
+    if (!autoRefreshTimer) {
+      autoRefreshTimer = setInterval(updateLiveQuotesOnly, 15000);
+    }
+  }, 1000);
+});
+
+// Refresh immediately when returning to tab
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) {
+    updateLiveQuotesOnly();
+  }
+});
+
+// ═══════════════════════════════════════════
+// ECONOMIC CALENDAR (data/calendar.json — past events hidden automatically)
+// ═══════════════════════════════════════════
+async function loadEconomicCalendar() {
+  const box = document.getElementById('eco-calendar');
+  try {
+    const res = await fetch('data/calendar.json', { cache: 'no-cache' });
+    const { events = [] } = await res.json();
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const upcoming = events.filter(e => e.date >= today).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 6);
+    if (!upcoming.length) {
+      box.innerHTML = '<div class="cal-item"><span class="cal-event" style="color:var(--text-muted)">No upcoming events listed — add them to data/calendar.json</span></div>';
+      return;
+    }
+    box.innerHTML = upcoming.map(e => {
+      const d = new Date(e.date + 'T00:00:00+05:30');
+      const days = Math.round((d - new Date(today + 'T00:00:00+05:30')) / 86400000);
+      const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
+      const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days}d`;
+      const impact = ['high', 'med', 'low'].includes(e.impact) ? e.impact : 'med';
+      return `<div class="cal-item"><span class="cal-date">${label}</span><span class="cal-event">${escapeHTML(e.event)} <span style="color:var(--text-muted);font-size:10px">· ${when}</span></span><span class="cal-impact ${impact}">${impact.toUpperCase()}</span></div>`;
+    }).join('');
+  } catch (err) {
+    box.innerHTML = '<div class="cal-item"><span class="cal-event" style="color:var(--text-muted)">Calendar unavailable.</span></div>';
+  }
+}
+document.addEventListener('DOMContentLoaded', loadEconomicCalendar);
+
+// ═══════════════════════════════════════════
+// IPO DASHBOARD
+// ═══════════════════════════════════════════
+const ipoState = { data: null, tab: 'open', segment: 'all', loading: false };
+
+async function fetchIpoDirect() {
+  // Fallback when the Worker is unreachable: fetch the source pages through a public CORS proxy
+  // and parse them with the same shared parser the Worker uses.
+  const parser = await import(new URL('ipo-parser.js', document.baseURI).href);
+  const entries = await Promise.all(Object.entries(parser.IPO_PAGES).map(async ([key, url]) => {
+    try {
+      const res = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`, { cache: 'no-store' });
+      return [key, res.ok ? await res.text() : ''];
+    } catch { return [key, '']; }
+  }));
+  const pages = Object.fromEntries(entries);
+  if (!pages.gmp && !pages.upcoming) throw new Error('IPO sources unreachable');
+  return { ...parser.buildIpoData(pages), source: parser.IPO_SOURCE, fetchedAt: new Date().toISOString(), viaProxy: true };
+}
+
+async function loadIpoData(fresh = false) {
+  if (ipoState.loading) return;
+  ipoState.loading = true;
+  const tag = document.getElementById('ipo-status-tag');
+  tag.textContent = 'UPDATING';
+  tag.className = 'tag';
+  try {
+    let data = null;
+    try {
+      data = await apiJSON('/api/ipo' + (fresh ? '?fresh=1' : ''));
+      if (!data || data.error || !Array.isArray(data.gmp)) throw new Error(data?.error || 'bad response');
+    } catch (err) {
+      console.warn('IPO API failed, using direct fallback:', err.message);
+      data = await fetchIpoDirect();
+    }
+    ipoState.data = data;
+    localStorage.setItem('ipo-cache', JSON.stringify(data));
+    tag.textContent = 'LIVE';
+    tag.className = 'tag bull';
+  } catch (err) {
+    console.warn('IPO data unavailable:', err.message);
+    const cached = JSON.parse(localStorage.getItem('ipo-cache') || 'null');
+    if (cached && !ipoState.data) ipoState.data = cached;
+    tag.textContent = ipoState.data ? 'CACHED' : 'OFFLINE';
+    tag.className = 'tag bear';
+  } finally {
+    ipoState.loading = false;
+    renderIpo();
+  }
+}
+
+function setIpoTab(tab) {
+  ipoState.tab = tab;
+  document.querySelectorAll('.ipo-tab').forEach(b => b.classList.toggle('active', b.dataset.ipoTab === tab));
+  renderIpo();
+}
+
+function setIpoSegment(seg) {
+  ipoState.segment = seg;
+  document.querySelectorAll('#ipo-seg button').forEach(b => b.classList.toggle('active', b.dataset.seg === seg));
+  renderIpo();
+}
+
+function ipoRupee(n, digits = 0) {
+  if (n === null || n === undefined || isNaN(n)) return '—';
+  return '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: digits });
+}
+
+function ipoSigned(n, suffix = '', prefix = '') {
+  if (n === null || n === undefined || isNaN(n)) return '<span class="ipo-flat">—</span>';
+  const cls = n > 0 ? 'ipo-pos' : n < 0 ? 'ipo-neg' : 'ipo-flat';
+  const sign = n > 0 ? '+' : n < 0 ? '−' : '';
+  return `<span class="${cls}">${sign}${prefix}${Math.abs(n).toLocaleString('en-IN', { maximumFractionDigits: 2 })}${suffix}</span>`;
+}
+
+function ipoNameCell(item) {
+  const badge = item.segment ? `<span class="ipo-badge ${item.segment === 'SME' ? 'sme' : ''}">${item.segment === 'SME' ? 'SME' : 'MAIN'}</span>` : '';
+  const safeUrl = /^https:\/\//.test(item.url || '') ? escapeHTML(item.url) : '';
+  const name = escapeHTML(item.name || '');
+  return safeUrl
+    ? `<a class="ipo-name" href="${safeUrl}" target="_blank" rel="noopener">${name}</a>${badge}`
+    : `<span class="ipo-name">${name}</span>${badge}`;
+}
+
+function ipoGroups(data) {
+  const gmp = data?.gmp || [];
+  const gmpNames = new Set(gmp.map(g => (g.name || '').toLowerCase()));
+  return {
+    open: gmp.filter(g => /open/i.test(g.status)),
+    closed: gmp.filter(g => /close|allot/i.test(g.status)),
+    upcoming: [
+      ...gmp.filter(g => /upcoming/i.test(g.status)),
+      ...(data?.upcoming || []).filter(u => !/open|close/i.test(u.status) && !gmpNames.has((u.name || '').toLowerCase()))
+    ],
+    listed: data?.listings || []
+  };
+}
+
+function renderIpo() {
+  const body = document.getElementById('ipo-body');
+  const data = ipoState.data;
+  if (!data) {
+    body.innerHTML = '<div class="ipo-empty">IPO data could not be loaded. Check your connection and press 🔄.</div>';
+    return;
+  }
+  const groups = ipoGroups(data);
+  const bySeg = list => ipoState.segment === 'all' ? list : list.filter(i => !i.segment || i.segment === ipoState.segment);
+
+  Object.entries(groups).forEach(([k, list]) => {
+    const el = document.getElementById('ipo-count-' + k);
+    if (el) el.textContent = `(${bySeg(list).length})`;
+  });
+
+  // Summary stats
+  const open = groups.open;
+  document.getElementById('ipo-stat-open').textContent = open.length;
+  document.getElementById('ipo-stat-open-sub').textContent = `${open.filter(i => i.segment === 'Mainboard').length} mainboard · ${open.filter(i => i.segment === 'SME').length} SME`;
+  document.getElementById('ipo-stat-up').textContent = groups.upcoming.length;
+  const nextUp = groups.upcoming.find(u => u.dates && u.dates !== 'TBA');
+  document.getElementById('ipo-stat-up-sub').textContent = nextUp ? `Next: ${nextUp.name}` : ' ';
+  const top = [...open].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9))[0];
+  document.getElementById('ipo-stat-top').innerHTML = top && top.gmpPct !== null ? ipoSigned(top.gmpPct, '%') : '—';
+  document.getElementById('ipo-stat-top-sub').textContent = top ? `${top.name} · GMP ${ipoRupee(top.gmp)}` : ' ';
+  const recent = groups.listed.filter(l => l.gainPct !== null);
+  const avg = recent.length ? recent.reduce((s, l) => s + l.gainPct, 0) / recent.length : null;
+  document.getElementById('ipo-stat-avg').innerHTML = avg !== null ? ipoSigned(Math.round(avg * 100) / 100, '%') : '—';
+  document.getElementById('ipo-stat-avg-sub').textContent = recent.length ? `Last ${recent.length} listings · ${recent.filter(l => l.gainPct > 0).length} positive` : ' ';
+
+  const fetched = data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
+  document.getElementById('ipo-source').innerHTML = `Source: <a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a>${fetched ? ' · fetched ' + fetched : ''}${data.viaProxy ? ' · direct' : ''}`;
+
+  const list = bySeg(groups[ipoState.tab] || []);
+  if (!list.length) {
+    const msg = { open: 'No IPOs are open for subscription right now.', upcoming: 'No upcoming IPOs announced yet.', closed: 'No closed IPOs awaiting listing.', listed: 'No recent listings found.' }[ipoState.tab];
+    body.innerHTML = `<div class="ipo-empty">${msg}</div>`;
+    return;
+  }
+
+  let head, rows;
+  if (ipoState.tab === 'listed') {
+    head = '<th>Company</th><th>Listing date</th><th class="num">Issue price</th><th class="num">Listing price</th><th class="num">Gain</th><th class="num">Gain %</th>';
+    rows = list.map(l => `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${ipoRupee(l.issuePrice, 2)}</td><td class="num">${ipoRupee(l.listPrice, 2)}</td><td class="num">${ipoSigned(l.gain, '', '₹')}</td><td class="num">${ipoSigned(l.gainPct, '%')}</td></tr>`);
+  } else if (ipoState.tab === 'upcoming') {
+    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">Lot (shares)</th><th class="num">Min. investment</th><th class="num">GMP</th>';
+    rows = list.map(u => `<tr><td>${ipoNameCell(u)}</td><td>${escapeHTML(u.dates || 'TBA')}</td><td>${escapeHTML(u.priceBand || 'TBA')}</td><td class="num">${u.lot || '—'}</td><td class="num">${ipoRupee(u.minInvest)}</td><td class="num">${u.gmp !== null && u.gmp !== undefined ? ipoSigned(u.gmp, '', '₹') + (u.gmpPct !== null ? ` <span class="ipo-flat">(${u.gmpPct}%)</span>` : '') : '<span class="ipo-flat">Not yet</span>'}</td></tr>`);
+  } else {
+    const trendIcon = t => t === 'up' ? '<span class="ipo-pos">▲</span>' : t === 'down' ? '<span class="ipo-neg">▼</span>' : '<span class="ipo-flat">▬</span>';
+    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">GMP</th><th class="num">GMP %</th><th>Trend</th><th class="num">Est. listing</th><th>Exchange</th>';
+    rows = [...list].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9)).map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${ipoSigned(g.gmp, '', '₹')}</td><td class="num">${ipoSigned(g.gmpPct, '%')}</td><td>${trendIcon(g.trend)}</td><td class="num">${ipoRupee(g.estListing, 2)}</td><td>${escapeHTML(g.type || '—')}</td></tr>`);
+  }
+  body.innerHTML = `<table class="ipo-table"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const cached = JSON.parse(localStorage.getItem('ipo-cache') || 'null');
+  if (cached) { ipoState.data = cached; renderIpo(); }
+  loadIpoData();
+  // GMP moves a few times a day; refresh every 10 min while the tab is visible
+  setInterval(() => { if (!document.hidden) loadIpoData(); }, 10 * 60 * 1000);
+});
+
+// ═══════════════════════════════════════════
+// SIP CALCULATOR
+// ═══════════════════════════════════════════
+function calcSIP() {
+  const p = parseFloat(document.getElementById('sip-amt').value) || 0;
+  const r = parseFloat(document.getElementById('sip-ret').value) || 0;
+  const y = parseFloat(document.getElementById('sip-yr').value) || 0;
+
+  document.getElementById('sip-amt-val').innerText = '₹' + p.toLocaleString('en-IN');
+  document.getElementById('sip-ret-val').innerText = r + '%';
+  document.getElementById('sip-yr-val').innerText = y + ' Yrs';
+
+  const n = y * 12;
+  let fv = 0;
+  const invested = p * n;
+
+  if (r === 0) {
+    fv = invested;
+  } else {
+    const i = (r / 100) / 12;
+    // Future Value = P × ({[1 + i]^n - 1} / i) × (1 + i)
+    fv = p * ((Math.pow(1 + i, n) - 1) / i) * (1 + i);
+  }
+  const gains = fv - invested;
+
+  document.getElementById('sip-total').innerText = '₹' + Math.round(fv).toLocaleString('en-IN');
+  document.getElementById('sip-invested').innerText = '₹' + Math.round(invested).toLocaleString('en-IN');
+  document.getElementById('sip-gains').innerText = '₹' + Math.round(gains).toLocaleString('en-IN');
+}
+
+// ═══════════════════════════════════════════
+// PORTFOLIO TRACKER
+// ═══════════════════════════════════════════
+let portfolio = JSON.parse(localStorage.getItem('market-portfolio')) || [];
+
+function savePortfolio() {
+  localStorage.setItem('market-portfolio', JSON.stringify(portfolio));
+}
+
+function addPfItem() {
+  let sym = document.getElementById('pf-sym').value.toUpperCase().trim();
+  const qty = parseFloat(document.getElementById('pf-qty').value);
+  const price = parseFloat(document.getElementById('pf-price').value);
+
+  if (!sym || !qty || isNaN(qty) || !price || isNaN(price)) {
+    alert('Please fill all fields with valid numbers (Symbol, Qty, Price)');
+    return;
+  }
+
+  // Automatically append .NS (NSE) if user didn't specify an exchange suffix
+  if (!sym.includes('.') && !sym.startsWith('^')) {
+    sym += '.NS';
+  }
+
+  portfolio.push({ symbol: sym, qty: qty, price: price });
+  savePortfolio();
+  
+  document.getElementById('pf-sym').value = '';
+  document.getElementById('pf-qty').value = '';
+  document.getElementById('pf-price').value = '';
+  
+  loadPortfolio();
+}
+
+function deletePfItem(index) {
+  portfolio.splice(index, 1);
+  savePortfolio();
+  loadPortfolio();
+}
+
+async function loadPortfolio(silent = false) {
+  const tbody = document.getElementById('pf-tbody');
+  if (!tbody) return;
+  if (portfolio.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--text-muted)">Add stocks to track portfolio</td></tr>';
+    return;
+  }
+
+  if (!silent) {
+    tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--cyan)">Fetching live prices...</td></tr>';
+  }
+
+  try {
+    const symbols = [...new Set(portfolio.map(p => p.symbol))];
+    const quoteData = await apiJSON('/api/quotes?symbols=' + encodeURIComponent(symbols.join(',')));
+    const quotes = {};
+    
+    if (quoteData && quoteData.result) {
+      quoteData.result.forEach(q => {
+        const parsed = parseSparkItem(q);
+        if (parsed && parsed.price) {
+          quotes[parsed.sym || q.symbol] = parsed.price;
+        } else if (q.regularMarketPrice != null) {
+          quotes[q.symbol] = q.regularMarketPrice;
+        }
+      });
+    }
+
+    let html = '';
+    let totalInvested = 0;
+    let totalCurrent = 0;
+
+    portfolio.forEach((item, i) => {
+      const ltp = quotes[item.symbol] || item.price;
+      const invested = item.qty * item.price;
+      const current = item.qty * ltp;
+      const pnl = current - invested;
+      const pnlPct = invested > 0 ? (pnl / invested) * 100 : 0;
+      
+      totalInvested += invested;
+      totalCurrent += current;
+
+      const pnlColor = pnl >= 0 ? 'var(--green)' : 'var(--red)';
+      const sign = pnl >= 0 ? '+' : '';
+
+      html += `
+        <tr>
+          <td style="font-weight:bold;color:var(--text)">${escapeHTML(item.symbol)}</td>
+          <td>${item.qty}</td>
+          <td>₹${item.price.toFixed(2)}</td>
+          <td>₹${ltp.toFixed(2)}</td>
+          <td style="color:${pnlColor}">
+            ${sign}₹${Math.round(pnl).toLocaleString('en-IN')}<br>
+            <span style="font-size:9px">(${sign}${pnlPct.toFixed(2)}%)</span>
+          </td>
+          <td class="pf-del" onclick="deletePfItem(${i})" title="Delete">✕</td>
+        </tr>
+      `;
+    });
+
+    const totalPnl = totalCurrent - totalInvested;
+    const totalPct = totalInvested > 0 ? (totalPnl / totalInvested) * 100 : 0;
+    const tColor = totalPnl >= 0 ? 'var(--green)' : 'var(--red)';
+    const tSign = totalPnl >= 0 ? '+' : '';
+
+    html += `
+      <tr style="background:rgba(255,255,255,0.05)">
+        <td colspan="4" style="font-weight:bold;color:var(--cyan)">TOTAL P&L</td>
+        <td colspan="2" style="font-weight:bold;color:${tColor}">${tSign}₹${Math.round(totalPnl).toLocaleString('en-IN')} (${tSign}${totalPct.toFixed(2)}%)</td>
+      </tr>
+    `;
+
+    tbody.innerHTML = html;
+  } catch (e) {
+    if (!silent) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:var(--red)">Failed to fetch live prices. Please check symbols.</td></tr>`;
+    }
+  }
+}
+
+function analyzePortfolio() {
+  if (portfolio.length === 0) {
+    alert("Please add some stocks to your portfolio first!");
+    return;
+  }
+  const pStr = portfolio.map(p => `${p.qty} shares of ${p.symbol} @ ₹${p.price}`).join(', ');
+  usePrompt(`Please analyze my stock portfolio: ${pStr}. Is it diversified? What is the risk level? What can I improve?`);
+  const w = document.getElementById('chat-window');
+  if (!w.classList.contains('show')) {
+    toggleChat();
+  }
+}
+
+function generateChatChips() {
+  const tips = [
+    { icon: '📈', text: 'Nifty Outlook?' },
+    { icon: '🏦', text: 'Bank Nifty levels' },
+    { icon: '📊', text: 'Explain RSI' },
+    { icon: '💻', text: 'Best IT stocks?' },
+    { icon: '⚡', text: 'Options trading basics' },
+    { icon: '💡', text: 'What is MACD?' },
+    { icon: '🚀', text: 'Top Breakout stocks' },
+    { icon: '💰', text: 'Long term investing' },
+    { icon: '🔥', text: 'Top gainers today' },
+    { icon: '🛡️', text: 'Safe defensive stocks' },
+    { icon: '📉', text: 'Why is market falling?' }
+  ];
+
+  const shuffled = tips.sort(() => 0.5 - Math.random());
+  const selected = shuffled.slice(0, 4);
+
+  const container = document.getElementById('chat-prompt-chips');
+  if (container) {
+    container.innerHTML = selected.map(chip => 
+      `<button class="chat-chip" onclick="usePrompt('` + chip.text + `')">` + chip.icon + ` ` + chip.text + `</button>`
+    ).join('');
+  }
+}
+
+// Initialize widgets on load
+window.addEventListener('DOMContentLoaded', () => {
+  calcSIP();
+  loadPortfolio();
+  generateChatChips();
+});

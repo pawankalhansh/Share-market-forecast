@@ -1,0 +1,6 @@
+# Wrangler local state (account info, dev cache)
+backend/.wrangler/
+.wrangler/
+backend/.dev.vars
+.dev.vars
+node_modules/
