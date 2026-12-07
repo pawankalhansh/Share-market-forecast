@@ -74,6 +74,7 @@
 Frontend    →  HTML5, CSS3, Vanilla JavaScript (no framework, no build step)
 Charts      →  TradingView widgets
 Market Data →  NSE (official index values) + Yahoo Finance (Sensex, global, daily candles, news) via Cloudflare Worker
+Sensex      →  Google Finance quote page (official close; Yahoo can serve BSE's VWAP) — Yahoo as fallback
 IPO Data    →  investorgain (GMP, open/upcoming/closed) + IPOWatch (listings, fallback) — GMP is unofficial
 Chatbot     →  Google Gemini 2.5 Flash (via the Worker)
 Backend     →  Cloudflare Workers

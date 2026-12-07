@@ -1,5 +1,5 @@
 import { IPO_PAGES, buildIpoData, parseInvestorgainListed, lotFromDetailPage, LISTED_LIMIT } from '../ipo-parser.js';
-import { NSE_ALL_INDICES, nseToSpark } from '../nse-indices.js';
+import { NSE_ALL_INDICES, nseToSpark, GOOGLE_SENSEX_URL, googleSensexToSpark } from '../nse-indices.js';
 
 const YAHOO_SPARK_URL = 'https://query1.finance.yahoo.com/v7/finance/spark';
 const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
@@ -185,14 +185,17 @@ async function handleChat(request, env) {
 // Yahoo spark items so the frontend can overlay them. Edge-cached for 30s to keep load on NSE minimal.
 // ═══════════════════════════════════════════
 async function handleIndiaIndices() {
-  const response = await fetch(NSE_ALL_INDICES, {
-    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36', 'Accept': 'application/json' },
-    cf: { cacheTtl: 30, cacheEverything: true }
-  });
-  if (!response.ok) return jsonResponse({ error: `NSE request failed: ${response.status}` }, 502);
-  const data = await response.json();
-  const result = nseToSpark(data);
-  return jsonResponse({ result, source: 'nse', timestamp: data.timestamp });
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/130.0 Safari/537.36';
+  const [nse, sensex] = await Promise.all([
+    fetch(NSE_ALL_INDICES, { headers: { 'User-Agent': UA, 'Accept': 'application/json' }, cf: { cacheTtl: 30, cacheEverything: true } })
+      .then(r => r.ok ? r.json() : null).catch(() => null),
+    // Official Sensex value (Yahoo can show BSE's VWAP after the close); edge-cached 30s
+    fetch(GOOGLE_SENSEX_URL, { headers: { 'User-Agent': UA, 'Accept': 'text/html', 'Accept-Language': 'en' }, cf: { cacheTtl: 30, cacheEverything: true } })
+      .then(r => r.ok ? r.text() : '').then(googleSensexToSpark).catch(() => null)
+  ]);
+  const result = [...(nse ? nseToSpark(nse) : []), ...(sensex ? [sensex] : [])];
+  if (!result.length) return jsonResponse({ error: 'NSE and Sensex sources unavailable' }, 502);
+  return jsonResponse({ result, source: 'nse+google', timestamp: nse?.timestamp || null });
 }
 
 // ═══════════════════════════════════════════

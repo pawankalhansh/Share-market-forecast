@@ -39,3 +39,30 @@ export function nseToSpark(data) {
       }]
     }));
 }
+
+// ── BSE Sensex from Google Finance ───────────────────────────────────────
+// Yahoo can serve BSE's VWAP instead of the official Sensex close (on every server), and BSE's own API refuses
+// automated requests. Google Finance's quote page (allowed by google.com/robots.txt) carries the official value
+// in its embedded data:  ["SENSEX","INDEXBOM"],"BSE SENSEX",1,null,[price,change,pct,...],null,prevClose,null,null,null,[time]
+export const GOOGLE_SENSEX_URL = 'https://www.google.com/finance/quote/SENSEX:INDEXBOM?hl=en';
+
+export function googleSensexToSpark(html) {
+  const m = /\["SENSEX","INDEXBOM"\],"BSE SENSEX",\d+,null,\[(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)[^\]]*\],null,(\d+(?:\.\d+)?),null,null,null,\[(\d+)\]/.exec(html || '');
+  if (!m) return null;
+  const [price, change, pct, prev, time] = m.slice(1).map(Number);
+  // sanity: the three numbers must agree with each other
+  if (!(price > 1000) || Math.abs(prev + change - price) > 1 || Math.abs((change / prev) * 100 - pct) > 0.05) return null;
+  return {
+    symbol: '^BSESN',
+    source: 'Google',
+    response: [{
+      meta: {
+        regularMarketPrice: price,
+        regularMarketChange: Math.round(change * 100) / 100,
+        regularMarketChangePercent: pct,
+        chartPreviousClose: prev,
+        regularMarketTime: time
+      }
+    }]
+  };
+}

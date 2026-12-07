@@ -207,7 +207,7 @@ function parseAllQuotes(items) {
 }
 
 function withSensexConflict(q) {
-  if (!q || q.sym !== '^BSESN' || !sensexCandleToday || ForecastEngine.isNseOpen()) return q;
+  if (!q || q.sym !== '^BSESN' || q.source === 'Google' || !sensexCandleToday || ForecastEngine.isNseOpen()) return q;
   return Math.abs(q.price - sensexCandleToday) / sensexCandleToday > 0.0005 ? { ...q, conflict: { candle: sensexCandleToday } } : q;
 }
 
@@ -220,7 +220,7 @@ function freshnessNote(q) {
     return `<span style="color:var(--amber);font-size:10px" title="After the close Yahoo's live quote and its daily candle disagree. One of them is BSE's VWAP, not the official close. Check bseindia.com for the official value.">⚠ UNVERIFIED · other feed: ${alt}</span>`;
   }
   if (!q.asOf) return '';
-  const caveat = q.sym === '^BSESN' && q.source !== 'BSE' ? ' title="Yahoo feed — after market close it can show BSE VWAP instead of the official closing value"' : '';
+  const caveat = q.sym === '^BSESN' && q.source !== 'Google' ? ' title="Yahoo feed — after market close it can show BSE VWAP instead of the official closing value"' : '';
   return `<span style="color:var(--text-muted);font-size:10px"${caveat}>${q.source || 'Yahoo'} · ${q.asOf}${caveat ? ' ⓘ' : ''}</span>`;
 }
 
@@ -327,15 +327,21 @@ async function fetchNseIndices() {
   }
   try {
     const nse = await import(new URL('nse-indices.js', document.baseURI).href);
-    const res = await fetch(`${LEGACY_PROXY}/?url=${encodeURIComponent(nse.NSE_ALL_INDICES)}`, { cache: 'no-store' });
-    if (res.ok) return nse.nseToSpark(await res.json());
+    const [res, gs] = await Promise.all([
+      fetch(`${LEGACY_PROXY}/?url=${encodeURIComponent(nse.NSE_ALL_INDICES)}`, { cache: 'no-store' }).catch(() => null),
+      fetch(`${LEGACY_PROXY}/?url=${encodeURIComponent(nse.GOOGLE_SENSEX_URL)}`, { cache: 'no-store' })
+        .then(r => r.ok ? r.text() : '').then(nse.googleSensexToSpark).catch(() => null)
+    ]);
+    const out = res && res.ok ? nse.nseToSpark(await res.json()) : [];
+    if (gs) out.push(gs);
+    if (out.length) return out;
   } catch (e) {
     console.warn('NSE feed unavailable, using Yahoo only:', e.message);
   }
   return [];
 }
 
-// Yahoo for everything, then overlay official NSE values for NSE indices (Yahoo can be stale/mismatched there).
+// Yahoo for everything, then overlay official values: NSE indices from NSE, Sensex from Google Finance.
 async function fetchAllMarketData() {
   const [yahoo, nse] = await Promise.all([
     fetchYahooQuotes(),
@@ -442,7 +448,7 @@ async function getForecastData(useLive) {
 
   const analyzeSym = sym => {
     const a = ForecastEngine.analyze(history[sym], live[sym] ? { price: live[sym].price, pct: live[sym].pct } : {},
-      { trustLiveClose: sym !== '^BSESN' });
+      { trustLiveClose: sym !== '^BSESN' || live[sym]?.source === 'Google' });
     if (!a) return null;
     a.pts = live[sym] ? live[sym].pts : null;
     a.isLiveQuote = !!live[sym];
