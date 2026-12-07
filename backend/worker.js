@@ -1,5 +1,6 @@
 import { IPO_PAGES, buildIpoData, parseInvestorgainListed, lotFromDetailPage, LISTED_LIMIT } from '../ipo-parser.js';
 import { NSE_ALL_INDICES, nseToSpark, GOOGLE_SENSEX_URL, googleSensexToSpark } from '../nse-indices.js';
+import { NEWS_FEEDS, parseRss, mergeNews } from '../news-feeds.js';
 
 const YAHOO_SPARK_URL = 'https://query1.finance.yahoo.com/v7/finance/spark';
 const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
@@ -246,6 +247,15 @@ async function handleNews(url) {
         .map(n => ({ title: n.title, publisher: n.publisher || '', link: n.link, time: n.providerPublishTime || null }));
     } catch { return []; }
   };
+  // Indian market headlines from publishers' RSS feeds (ET, Mint, BusinessLine, CNBC-TV18), edge-cached 5 min
+  if (!url.searchParams.get('q')) {
+    const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+    const lists = await Promise.all(NEWS_FEEDS.map(f =>
+      fetch(f.url, { headers: { 'User-Agent': UA, 'Accept': 'application/rss+xml, application/xml, text/xml' }, cf: { cacheTtl: 300, cacheEverything: true } })
+        .then(r => r.ok ? r.text() : '').then(x => parseRss(x, f.name)).catch(() => [])));
+    const rss = mergeNews(lists);
+    if (rss.length >= 6) return jsonResponse({ news: rss, source: 'rss' });
+  }
   // Yahoo's search returns no news for long phrases; fall back to short market queries
   let news = await searchNews(query);
   if (!news.length) {

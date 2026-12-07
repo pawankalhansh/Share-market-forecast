@@ -163,6 +163,7 @@ function parseSparkItem(item) {
 // (e.g. INDIA VIX not updating for a day). Flag them instead of showing them as live.
 // ═══════════════════════════════════════════
 const INDIAN_SYMBOLS = new Set(['^NSEI', '^BSESN', '^NSEBANK', 'NIFTY_FIN_SERVICE.NS', '^CNXIT', '^CNXAUTO', '^NSEMDCP50', '^CNXPHARMA', '^INDIAVIX']);
+const isIndianSym = s => INDIAN_SYMBOLS.has(s) || String(s).startsWith('NSE:');
 const DELAY_LIMIT_MIN = 20;
 const istDay = t => new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 
@@ -198,7 +199,7 @@ function parseAllQuotes(items) {
   list.forEach(q => {
     q.ageMin = q.time ? Math.round((now - q.time) / 60) : null;
     q.asOf = q.time ? new Date(q.time * 1000).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : null;
-    if (!INDIAN_SYMBOLS.has(q.sym)) return;
+    if (!isIndianSym(q.sym)) return;
     q.delayed = open && q.ageMin !== null && q.ageMin > DELAY_LIMIT_MIN;
     q.stale = q.sym !== '^NSEI' && tradedToday &&
       ((q.time && istDay(q.time) !== today) || Math.abs(q.pct) < 1e-9);
@@ -269,9 +270,24 @@ const globalsList = [
   { name: 'NIFTY FIN SRV', sym: 'NIFTY_FIN_SERVICE.NS', prefix: '', country: 'SECTOR' },
   { name: 'NIFTY IT', sym: '^CNXIT', prefix: '', country: 'SECTOR' },
   { name: 'NIFTY AUTO', sym: '^CNXAUTO', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY MIDCAP', sym: '^NSEMDCP50', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY MIDCAP 50', sym: '^NSEMDCP50', prefix: '', country: 'SECTOR' },
   { name: 'NIFTY PHARMA', sym: '^CNXPHARMA', prefix: '', country: 'SECTOR' },
-  { name: 'INDIA VIX', sym: '^INDIAVIX', prefix: '', country: 'SECTOR' }
+  { name: 'INDIA VIX', sym: '^INDIAVIX', prefix: '', country: 'SECTOR' },
+  // From NSE's feed only (see nse-indices.js)
+  { name: 'NIFTY NEXT 50', sym: 'NSE:NEXT50', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY MIDCAP 100', sym: 'NSE:MIDCAP100', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY SMALLCAP 100', sym: 'NSE:SMLCAP100', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY PSU BANK', sym: 'NSE:PSUBANK', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY PVT BANK', sym: 'NSE:PVTBANK', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY FMCG', sym: 'NSE:FMCG', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY METAL', sym: 'NSE:METAL', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY ENERGY', sym: 'NSE:ENERGY', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY OIL & GAS', sym: 'NSE:OILGAS', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY REALTY', sym: 'NSE:REALTY', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY MEDIA', sym: 'NSE:MEDIA', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY HEALTHCARE', sym: 'NSE:HEALTHCARE', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY CONSR DURABLES', sym: 'NSE:CONSRDURBL', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY INDIA DEFENCE', sym: 'NSE:DEFENCE', prefix: '', country: 'SECTOR' }
 ];
 
 // ═══════════════════════════════════════════
@@ -408,10 +424,19 @@ async function fetchHistory(symbols) {
 
 async function fetchNews() {
   try {
-    const res = await apiJSON('/api/news?q=nifty');
+    const res = await apiJSON('/api/news');
     if (Array.isArray(res.news) && res.news.length) return res.news;
   } catch (e) {
     console.warn('News API failed, trying proxies:', e.message);
+  }
+  try {
+    const nf = await import(new URL('news-feeds.js', document.baseURI).href);
+    const lists = await Promise.all(nf.NEWS_FEEDS.map(f =>
+      fetch(`${LEGACY_PROXY}/?url=${encodeURIComponent(f.url)}`).then(r => r.ok ? r.text() : '').then(x => nf.parseRss(x, f.name)).catch(() => [])));
+    const rss = nf.mergeNews(lists);
+    if (rss.length) return rss;
+  } catch (e) {
+    console.warn('RSS news unavailable, using Yahoo:', e.message);
   }
   const json = await fetchYahooViaProxies('https://query2.finance.yahoo.com/v1/finance/search?q=nifty&quotesCount=0&newsCount=12');
   return (json?.news || [])
@@ -642,7 +667,7 @@ function populateForecast(data) {
   const sectors = data.global_markets.filter(g => g.country === 'SECTOR');
   document.getElementById('sector-body').innerHTML = sectors.length ? sectors.map(sec => {
     const q = { sym: sec.sym, pct: sec.change, pts: sec.changePts, stale: sec.stale, delayed: sec.delayed, ageMin: sec.ageMin, asOf: sec.asOf, source: sec.source };
-    return `<div style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:8px;">${sectorRowInner(sec.name, sec.val, q)}</div>`;
+    return `<div data-sym="${sec.sym}" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:8px;">${sectorRowInner(sec.name, sec.val, q)}</div>`;
   }).join('') : '<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);text-align:center;padding:20px">Live sector quotes unavailable.</div>';
 
   const globals = data.global_markets.filter(g => g.country !== 'SECTOR');
@@ -787,7 +812,7 @@ function applyLiveQuotesUpdate(liveDataArray) {
         if (match.country === 'SECTOR') {
           const sectorEls = document.querySelectorAll('#sector-body > div');
           sectorEls.forEach(row => {
-            if (row.textContent.includes(match.name)) {
+            if (row.dataset.sym === match.sym) {
               row.innerHTML = sectorRowInner(match.name, valStr, parsed);
             }
           });

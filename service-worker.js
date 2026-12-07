@@ -1,4 +1,4 @@
-const CACHE_NAME = 'market-forecast-v10';
+const CACHE_NAME = 'market-forecast-v11';
 const urlsToCache = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const urlsToCache = [
   './js/forecast-engine.js',
   './ipo-parser.js',
   './nse-indices.js',
+  './news-feeds.js',
   './data/calendar.json',
   './icons/icon-192.png',
   './icons/icon-512.png'
