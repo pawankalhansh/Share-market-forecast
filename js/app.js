@@ -498,6 +498,18 @@ async function getForecastData(useLive) {
   // Sentiment: trend signals on Nifty + today's move + major global indices. No news component
   // (headlines are shown, but not scored).
   Object.assign(latestQuotes, live);
+  // No live quotes (offline / all feeds down): reuse the last saved ones instead of showing nothing,
+  // and do not overwrite the saved copy with an empty set
+  let quotesToSave = live;
+  let quotesFromCache = false;
+  if (!Object.keys(live).length) {
+    const prev = JSON.parse(localStorage.getItem('mo-last-forecast') || 'null');
+    if (prev && prev.quotes && Object.keys(prev.quotes).length) {
+      Object.assign(latestQuotes, prev.quotes);
+      quotesToSave = prev.quotes;
+      quotesFromCache = true;
+    }
+  }
 
   const majors = global_markets.filter(g => ['^DJI', '^GSPC', '^IXIC', '^N225', '^HSI'].includes(g.sym));
   const avgGlobal = majors.length ? majors.reduce((s, g) => s + g.change, 0) / majors.length : 0;
@@ -521,7 +533,9 @@ async function getForecastData(useLive) {
     sentiment_score: sentimentScore,
     sentiment_reason: reasonHtml
   };
-  localStorage.setItem('mo-last-forecast', JSON.stringify(data));
+  // keep the quotes too, so the snapshot and indices table can be shown offline
+  if (quotesFromCache) data.quotesFromCache = true;
+  localStorage.setItem('mo-last-forecast', JSON.stringify({ ...data, quotes: quotesToSave }));
   return data;
 }
 
@@ -701,7 +715,8 @@ function populateForecast(data) {
     '<div class="empty-note">Headlines unavailable right now.</div>';
 
   const stamp = new Date(data.fetchedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
-  document.getElementById('last-updated').textContent = `Last Updated: ${stamp} IST${data.fromCache ? ' (cached)' : ''}`;
+  document.getElementById('last-updated').textContent = `Last Updated: ${stamp} IST${data.fromCache || data.quotesFromCache ? ' (saved data — live prices unavailable)' : ''}`;
+  if (data.fromCache || data.quotesFromCache) showConnectivity(true);
 }
 
 // ═══════════════════════════════════════════
@@ -730,7 +745,7 @@ async function updateLiveQuotesOnly() {
     }
   } catch (err) {
     console.warn('Background quote sync error:', err.message);
-    if (syncBadge) syncBadge.textContent = 'SYNC RETRYING';
+    if (syncBadge) syncBadge.textContent = navigator.onLine ? 'SYNC RETRYING' : 'OFFLINE · SAVED DATA';
   } finally {
     isLiveUpdating = false;
   }
@@ -993,6 +1008,8 @@ async function runAnalysis() {
       const cached = JSON.parse(localStorage.getItem('mo-last-forecast') || 'null');
       if (!cached || !cached.nifty) throw err;
       data = { ...cached, fromCache: true };
+      if (cached.quotes) Object.assign(latestQuotes, cached.quotes);
+      showConnectivity();
     }
     window.lastForecastData = data;
     populateForecast(data);
@@ -1349,19 +1366,21 @@ async function sendChat() {
   msgs.scrollTop = msgs.scrollHeight;
 }
 
-// Remove Service Worker & Clear Caches (Fixes stale content issue)
-if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.getRegistrations().then(function(registrations) {
-    for (let registration of registrations) {
-      registration.unregister();
-    }
+// PWA: register the service worker (network-first for the site's files, offline fallback from cache)
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('Service worker not registered:', err.message));
   });
 }
-if ('caches' in window) {
-  caches.keys().then(function(names) {
-    for (let name of names) caches.delete(name);
-  });
+
+// Offline / back online
+function showConnectivity(force = false) {
+  const badge = document.getElementById('sync-status');
+  if (badge && (force || !navigator.onLine)) badge.textContent = navigator.onLine ? 'SAVED DATA' : 'OFFLINE · SAVED DATA';
 }
+window.addEventListener('offline', showConnectivity);
+window.addEventListener('online', () => { runAnalysis(); loadIpoData(); });
+
 function buildExtraCard(id, title) {
   return `
     <tr id="${id}-panel">

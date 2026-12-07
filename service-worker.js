@@ -1,5 +1,9 @@
-const CACHE_NAME = 'market-forecast-v13';
-const urlsToCache = [
+// Offline support for the Share Market Forecast PWA.
+// Pages and the site's own files: network first (so updates show up at once), cache as the offline fallback.
+// Market data (Worker API, proxies, Yahoo, TradingView…) is never cached here: the page keeps its own last
+// snapshot in localStorage and labels it as cached when it is shown offline.
+const CACHE_NAME = 'market-forecast-v14';
+const CORE = [
   './',
   './index.html',
   './manifest.json',
@@ -11,70 +15,76 @@ const urlsToCache = [
   './news-feeds.js',
   './data/calendar.json',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/favicon-32.png'
 ];
+const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];
+const NETWORK_TIMEOUT_MS = 6000;
 
-// Install: Pre-cache core assets
 self.addEventListener('install', event => {
-  self.skipWaiting(); // Activate new SW immediately
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(urlsToCache))
+      // one missing file must not stop the install
+      .then(cache => Promise.all(CORE.map(url => cache.add(new Request(url, { cache: 'reload' })).catch(() => null))))
+      .then(() => self.skipWaiting())
   );
 });
 
-// Activate: Delete old caches and take control immediately
 self.addEventListener('activate', event => {
   event.waitUntil(
-    caches.keys().then(cacheNames => {
-      return Promise.all(
-        cacheNames.map(cacheName => {
-          if (cacheName !== CACHE_NAME) {
-            console.log('🗑️ Deleting old cache:', cacheName);
-            return caches.delete(cacheName);
-          }
-        })
-      );
-    }).then(() => self.clients.claim()) // Take control of all open tabs
+    caches.keys()
+      .then(names => Promise.all(names.filter(n => n !== CACHE_NAME).map(n => caches.delete(n))))
+      .then(() => self.clients.claim())
   );
 });
 
-// Fetch: NETWORK-FIRST strategy
-// Always try network first for fresh content.
-// Only fall back to cache if network fails (offline).
-self.addEventListener('fetch', event => {
-  // Skip non-GET requests and cross-origin API calls
-  if (event.request.method !== 'GET') return;
-  if (event.request.url.includes('/api/') || 
-      event.request.url.includes('yahoo.com') ||
-      event.request.url.includes('generativelanguage.googleapis.com') ||
-      event.request.url.includes('market-proxy.') ||
-      event.request.url.includes('allorigins.win') ||
-      event.request.url.includes('ipowatch.in')) {
-    return; // Let browser handle API calls normally (no caching)
-  }
-
-  event.respondWith(
-    fetch(event.request)
+function networkFirst(request) {
+  return new Promise(resolve => {
+    let settled = false;
+    const fromCache = () => caches.match(request, { ignoreSearch: request.mode === 'navigate' })
+      .then(hit => hit || (request.mode === 'navigate' ? caches.match('./index.html') : undefined));
+    // Slow network: answer from cache after a timeout if we have a copy, keep the fetch going to refresh it
+    const timer = setTimeout(() => {
+      fromCache().then(hit => { if (hit && !settled) { settled = true; resolve(hit); } });
+    }, NETWORK_TIMEOUT_MS);
+    fetch(request)
       .then(response => {
-        // Got a valid network response — cache it for offline use
-        if (response && response.status === 200) {
-          const responseClone = response.clone();
-          caches.open(CACHE_NAME).then(cache => {
-            cache.put(event.request, responseClone);
-          });
+        clearTimeout(timer);
+        if (response && response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
         }
-        return response;
+        if (!settled) { settled = true; resolve(response); }
       })
       .catch(() => {
-        // Network failed (offline) — serve from cache
-        return caches.match(event.request).then(cachedResponse => {
-          if (cachedResponse) return cachedResponse;
-          // If navigating and nothing cached, serve index.html
-          if (event.request.mode === 'navigate') {
-            return caches.match('./index.html');
-          }
+        clearTimeout(timer);
+        fromCache().then(hit => {
+          if (settled) return;
+          settled = true;
+          resolve(hit || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }));
         });
-      })
-  );
+      });
+  });
+}
+
+function cacheFirst(request) {
+  return caches.match(request).then(hit => hit || fetch(request).then(response => {
+    if (response && (response.ok || response.type === 'opaque')) {
+      const copy = response.clone();
+      caches.open(CACHE_NAME).then(cache => cache.put(request, copy));
+    }
+    return response;
+  }));
+}
+
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === self.location.origin) {
+    event.respondWith(networkFirst(req));
+  } else if (FONT_HOSTS.includes(url.hostname)) {
+    event.respondWith(cacheFirst(req)); // fonts never change for a given URL
+  }
+  // everything else (market data, TradingView, proxies): straight to the network, not cached
 });

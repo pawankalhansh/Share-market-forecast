@@ -5,6 +5,8 @@ import { NEWS_FEEDS, parseRss, mergeNews } from '../news-feeds.js';
 const YAHOO_SPARK_URL = 'https://query1.finance.yahoo.com/v7/finance/spark';
 const YAHOO_SEARCH_URL = 'https://query2.finance.yahoo.com/v1/finance/search';
 const GEMINI_MODEL = 'gemini-2.5-flash';
+// Tried in order when a model is overloaded (503) or out of quota (429); 2.5-flash-lite was retired for new users
+const GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'];
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -182,6 +184,8 @@ const CHAT_RULES = [
   'Rules you must always follow:',
   '1. You are not a SEBI-registered adviser. Never tell the user to buy, sell, hold, book profit, or exit any specific stock, IPO, fund or derivative. Never give price targets, stop-losses for a specific trade, or "best/top stocks to buy" lists. Never suggest how much to allocate to anything.',
   '   If asked for such advice, say briefly that you cannot give personal recommendations, then explain the factors a person could look at themselves, and suggest a SEBI-registered investment adviser for personal advice.',
+  '   Only say this when the user actually asks for a recommendation; for ordinary questions just answer them.',
+  '   For "why is the market moving" questions, use the prices (global indices, crude, USD/INR, India VIX, sector changes) and headlines in SITE DATA, and say that causes cannot be known for certain.',
   '2. Numbers: use only the figures given in SITE DATA or LIVE QUOTE below. Do not invent prices, levels, dates or statistics. If a figure is not there, say it is not available.',
   '3. The site\'s levels are formula-based (ATR range, floor pivots), not predictions. Never present them as forecasts that will come true.',
   '4. Keep answers short: at most about 180 words, using short paragraphs or a few bullet points.',
@@ -218,18 +222,27 @@ async function handleChat(request, env) {
     liveQuote ? `LIVE QUOTE (Yahoo):\n${liveQuote}` : ''
   ].filter(Boolean).join('\n');
 
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemText }] },
-      contents: toGeminiContents(messages),
-      generationConfig: { maxOutputTokens: 700, temperature: 0.3 }
-    })
+  const payload = JSON.stringify({
+    system_instruction: { parts: [{ text: systemText }] },
+    contents: toGeminiContents(messages),
+    generationConfig: { maxOutputTokens: 700, temperature: 0.3 }
   });
-  const data = await response.json().catch(() => ({}));
+  // Gemini often answers 503 ("high demand") or 429 (quota): move on to another model instead of failing
+  const attempts = [GEMINI_MODEL, ...GEMINI_FALLBACK_MODELS];
+  let response, data;
+  for (let i = 0; i < attempts.length; i++) {
+    if (i > 0) await new Promise(r => setTimeout(r, 300));
+    response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${attempts[i]}:generateContent`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
+      body: payload
+    });
+    data = await response.json().catch(() => ({}));
+    if (response.ok && !data.error) break;
+    console.error('Gemini error', attempts[i], response.status, data.error?.status, data.error?.message);
+    if (![404, 429, 500, 503].includes(response.status)) break;
+  }
   if (!response.ok || data.error) {
-    console.error('Gemini error', response.status, data.error?.status, data.error?.message);
     const busy = response.status === 429 || response.status === 503;
     return chatResponse({ error: busy ? 'The AI service is busy right now. Please try again in a minute.' : `The AI service returned an error (${response.status}). Please try again.`, code: response.status }, 502, origin);
   }
