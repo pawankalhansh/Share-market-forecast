@@ -18,7 +18,7 @@
 | 📐 **Rule-based Outlook** | Next-session range = price ± ATR(14), with a **60-day hit-rate** showing how often that range actually held |
 | 🎯 **Key Levels** | Classic floor pivots (P, R1, R2, S1, S2), 20/50-DMA, RSI(14) from real daily candles |
 | 🧭 **Trend Bias** | 5 signals: price vs 20-DMA, 20 vs 50-DMA, RSI, 5-day momentum, today's move |
-| 🚀 **IPO Dashboard** | Live GMP (with day range), open / upcoming / closed IPOs, subscription, lot size & minimum investment, allotment and listing dates, latest listings with listing gains — Mainboard & SME |
+| 🚀 **IPO Dashboard** | Live GMP (with day range), open / upcoming / closed IPOs, subscription, lot size, investment per lot and GMP-based profit/loss per lot, allotment and listing dates; listed IPOs show the pre-listing GMP vs actual listing price and profit/loss per lot at listing and now — Mainboard & SME |
 | 📰 **Market News** | Real headlines (Yahoo Finance), linked to the source |
 | 🌐 **Global Markets** | Dow Jones, S&P 500, Nasdaq, Nikkei, Hang Seng, crude, gold, USD/INR |
 | 🔍 **Stock Search** | Search any NSE/BSE stock — live price, click to open chart |

@@ -1,4 +1,4 @@
-import { IPO_PAGES, buildIpoData } from '../ipo-parser.js';
+import { IPO_PAGES, buildIpoData, parseInvestorgainListed, lotFromDetailPage, LISTED_LIMIT } from '../ipo-parser.js';
 import { NSE_ALL_INDICES, nseToSpark } from '../nse-indices.js';
 
 const YAHOO_SPARK_URL = 'https://query1.finance.yahoo.com/v7/finance/spark';
@@ -248,13 +248,13 @@ async function handleNews(url) {
 // ═══════════════════════════════════════════
 const IPO_CACHE_SECONDS = 600;
 
-async function fetchText(url) {
+async function fetchText(url, cacheTtl = IPO_CACHE_SECONDS) {
   const response = await fetch(url, {
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36',
       'Accept': 'text/html'
     },
-    cf: { cacheTtl: IPO_CACHE_SECONDS, cacheEverything: true }
+    cf: { cacheTtl, cacheEverything: true }
   });
   if (!response.ok) throw new Error(`IPO source failed: ${response.status}`);
   return response.text();
@@ -262,7 +262,7 @@ async function fetchText(url) {
 
 async function handleIpo(request, ctx) {
   const cache = caches.default;
-  const cacheKey = new Request('https://cache.internal/api/ipo/v2');
+  const cacheKey = new Request('https://cache.internal/api/ipo/v3');
   const fresh = new URL(request.url).searchParams.get('fresh') === '1';
   if (!fresh) {
     const hit = await cache.match(cacheKey);
@@ -278,6 +278,13 @@ async function handleIpo(request, ctx) {
   }));
   const pages = Object.fromEntries(entries);
   if (!pages.ig && !pages.gmp && !pages.upcoming) return jsonResponse({ error: 'IPO sources unavailable right now.' }, 502);
+
+  // Lot size of recently listed IPOs comes from each IPO's own page; a lot never changes, so cache it for a day
+  const listedUrls = parseInvestorgainListed(pages.listed).slice(0, LISTED_LIMIT).map(l => l.url).filter(Boolean);
+  const lotEntries = await Promise.all(listedUrls.map(async url => {
+    try { return [url, lotFromDetailPage(await fetchText(url, 86400))]; } catch { return [url, null]; }
+  }));
+  pages.lots = Object.fromEntries(lotEntries.filter(([, lot]) => lot));
 
   const data = { ...buildIpoData(pages), fetchedAt: new Date().toISOString() };
   const res = new Response(JSON.stringify(data), {

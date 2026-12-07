@@ -1467,19 +1467,42 @@ function renderIpo() {
   }
 
   let head, rows;
+  // Profit / loss for one lot if it lists at (issue price + GMP)
+  const lotPL = i => (i.lot && i.gmp !== null && i.gmp !== undefined) ? Math.round(i.lot * i.gmp) : null;
+  const lotCell = i => i.lot ? `${Number(i.lot).toLocaleString('en-IN')} <span class="ipo-flat">sh</span>` : '—';
+  const plCell = (pl, invest) => pl === null || pl === undefined ? '<span class="ipo-flat">—</span>'
+    : `${ipoSigned(pl, '', '₹')}${pl < 0 ? ' <span class="ipo-neg" style="font-size:.85em">loss</span>' : ''}`;
+
   if (ipoState.tab === 'listed') {
-    head = '<th>Company</th><th>Listing date</th><th class="num">Issue price</th><th class="num">Listing price</th><th class="num">Gain</th><th class="num">Gain %</th>';
-    rows = list.map(l => `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${ipoRupee(l.issuePrice, 2)}</td><td class="num">${ipoRupee(l.listPrice, 2)}</td><td class="num">${ipoSigned(l.gain, '', '₹')}</td><td class="num">${ipoSigned(l.gainPct, '%')}</td></tr>`);
+    const hasGmp = list.some(l => l.gmp !== undefined);
+    if (hasGmp) {
+      head = '<th>Company</th><th>Listed</th><th class="num">Issue price</th><th class="num" title="Last grey market premium before listing">GMP (before listing)</th><th class="num" title="Issue price + GMP">Expected listing</th><th class="num">Actual listing</th><th class="num" title="Actual listing price − GMP-expected price">GMP vs actual</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num" title="Profit/loss on one lot if sold at the listing price">P/L at listing (1 lot)</th><th class="num" title="Latest price vs issue price, one lot">P/L now (1 lot)</th>';
+      rows = list.map(l => {
+        const gmpVs = l.gmpError === null ? '<span class="ipo-flat">—</span>'
+          : Math.abs(l.gmpError) < 0.01 ? '<span class="ipo-flat">Exact</span>'
+          : `${ipoSigned(l.gmpError, '', '₹')} <span class="ipo-flat" style="font-size:.85em">${l.gmpError > 0 ? 'better' : 'worse'}</span>`;
+        const now = l.ltp !== null ? `${ipoRupee(l.ltp, 2)} <span style="font-size:.85em">${ipoSigned(l.ltpPct, '%')}</span>` : '—';
+        return `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${ipoRupee(l.issuePrice, 2)}</td>` +
+          `<td class="num">${ipoSigned(l.gmp, '', '₹')}${l.gmpPct !== null ? ` <span class="ipo-flat" style="font-size:.85em">(${l.gmpPct}%)</span>` : ''}</td>` +
+          `<td class="num">${ipoRupee(l.estListing, 2)}</td>` +
+          `<td class="num">${ipoRupee(l.listPrice, 2)} <span style="font-size:.85em">${ipoSigned(l.gainPct, '%')}</span></td>` +
+          `<td class="num">${gmpVs}</td><td class="num">${lotCell(l)}</td><td class="num">${ipoRupee(l.investment)}</td>` +
+          `<td class="num">${plCell(l.plPerLot)}</td><td class="num" title="Current price ${l.ltp ?? '—'}">${l.nowPlPerLot !== null && l.nowPlPerLot !== undefined ? plCell(l.nowPlPerLot) : now}</td></tr>`;
+      });
+    } else {
+      head = '<th>Company</th><th>Listing date</th><th class="num">Issue price</th><th class="num">Listing price</th><th class="num">Gain</th><th class="num">Gain %</th>';
+      rows = list.map(l => `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${ipoRupee(l.issuePrice, 2)}</td><td class="num">${ipoRupee(l.listPrice, 2)}</td><td class="num">${ipoSigned(l.gain, '', '₹')}</td><td class="num">${ipoSigned(l.gainPct, '%')}</td></tr>`);
+    }
   } else if (ipoState.tab === 'upcoming') {
-    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">Lot (shares)</th><th class="num">Min. investment</th><th class="num">GMP</th><th>Listing</th>';
-    rows = list.map(u => `<tr><td>${ipoNameCell(u)}</td><td>${escapeHTML(u.dates || 'TBA')}</td><td>${escapeHTML(u.priceBand || 'TBA')}</td><td class="num">${u.lot || '—'}</td><td class="num">${ipoRupee(u.minInvest)}</td><td class="num">${u.gmp !== null && u.gmp !== undefined ? ipoSigned(u.gmp, '', '₹') + (u.gmpPct !== null ? ` <span class="ipo-flat">(${u.gmpPct}%)</span>` : '') : '<span class="ipo-flat">Not yet</span>'}</td><td>${escapeHTML(u.listingDate || '—')}</td></tr>`);
+    head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num">GMP</th><th class="num" title="GMP × lot">Est. P/L (1 lot)</th><th>Listing</th>';
+    rows = list.map(u => `<tr><td>${ipoNameCell(u)}</td><td>${escapeHTML(u.dates || 'TBA')}</td><td>${escapeHTML(u.priceBand || 'TBA')}</td><td class="num">${lotCell(u)}</td><td class="num">${ipoRupee(u.minInvest)}</td><td class="num">${u.gmp !== null && u.gmp !== undefined ? ipoSigned(u.gmp, '', '₹') + (u.gmpPct !== null ? ` <span class="ipo-flat">(${u.gmpPct}%)</span>` : '') : '<span class="ipo-flat">Not yet</span>'}</td><td class="num">${plCell(lotPL(u))}</td><td>${escapeHTML(u.listingDate || '—')}</td></tr>`);
   } else {
     const trendIcon = t => t === 'up' ? '<span class="ipo-pos">▲</span>' : t === 'down' ? '<span class="ipo-neg">▼</span>' : '<span class="ipo-flat">▬</span>';
     const rangeCell = g => g.gmpLow != null && g.gmpHigh != null
       ? `<span class="ipo-flat" title="GMP day low / high">₹${g.gmpLow}–${g.gmpHigh}</span>`
       : trendIcon(g.trend);
-    head = '<th>Company</th><th>Dates</th><th>Price</th><th class="num">GMP</th><th class="num">GMP %</th><th>Range</th><th class="num">Est. listing</th><th class="num">Subscribed</th><th>Allotment</th><th>Listing</th>';
-    rows = [...list].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9)).map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${ipoSigned(g.gmp, '', '₹')}</td><td class="num">${ipoSigned(g.gmpPct, '%')}</td><td>${rangeCell(g)}</td><td class="num">${ipoRupee(g.estListing, 2)}</td><td class="num">${escapeHTML(g.subscription || '—')}</td><td>${escapeHTML(g.allotmentDate || '—')}</td><td>${escapeHTML(g.listingDate || '—')}</td></tr>`);
+    head = '<th>Company</th><th>Dates</th><th>Price</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num">GMP</th><th class="num">GMP %</th><th>Range</th><th class="num">Est. listing</th><th class="num" title="GMP × lot: expected profit/loss on one lot at listing">Est. P/L (1 lot)</th><th class="num">Subscribed</th><th>Allotment</th><th>Listing</th>';
+    rows = [...list].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9)).map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${lotCell(g)}</td><td class="num">${ipoRupee(g.minInvest)}</td><td class="num">${ipoSigned(g.gmp, '', '₹')}</td><td class="num">${ipoSigned(g.gmpPct, '%')}</td><td>${rangeCell(g)}</td><td class="num">${ipoRupee(g.estListing, 2)}</td><td class="num">${plCell(lotPL(g))}</td><td class="num">${escapeHTML(g.subscription || '—')}</td><td>${escapeHTML(g.allotmentDate || '—')}</td><td>${escapeHTML(g.listingDate || '—')}</td></tr>`);
   }
   body.innerHTML = `<table class="ipo-table"><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table>`;
 }

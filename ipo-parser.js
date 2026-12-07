@@ -7,6 +7,8 @@ export const IG_SOURCE = 'https://www.investorgain.com';
 export const IPO_PAGES = {
   // investorgain: primary for GMP / open / upcoming / closed (correct lot sizes, subscription, allotment & listing dates)
   ig: `${IG_SOURCE}/report/live-ipo-gmp/331/`,
+  // investorgain GMP performance tracker: listed IPOs with last GMP vs actual listing price
+  listed: `${IG_SOURCE}/report/ipo-gmp-performance-tracker/377/`,
   // IPOWatch: latest listings, and full fallback if investorgain is unavailable
   gmp: `${IPO_SOURCE}/ipo-grey-market-premium-latest-ipo-gmp/`,
   upcoming: `${IPO_SOURCE}/upcoming-ipo-list/`,
@@ -147,6 +149,79 @@ export function parseInvestorgain(html) {
   return out;
 }
 
+// ── investorgain GMP performance tracker (listed IPOs) ────────────────────
+// Columns: IPO | SYMBOL | LISTING DT | SIZE | SUB | GMP | PRICE | EST PRICE | LISTING PRICE | LISTING DAY CLOSE | CLOSING PRICE (LTP)
+// Price cells look like "₹192.00 (0.52%)".
+export function parseInvestorgainListed(html) {
+  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'listing price') > -1 && col(t.headers, 'gmp') > -1);
+  if (!table) return [];
+  const h = table.headers;
+  const i = {
+    name: col(h, 'ipo'), date: col(h, 'listing dt', 'listing date'), sub: col(h, 'sub'), gmp: col(h, 'gmp'),
+    price: h.findIndex(x => x.startsWith('price')), est: col(h, 'est'), list: col(h, 'listing price'),
+    close: col(h, 'listing day close'), ltp: col(h, 'ltp', 'closing price')
+  };
+  const pair = text => {
+    const m = String(text || '').replace(/,/g, '').match(/₹\s*(-?[\d.]+)(?:\s*\((-?[\d.]+)%\))?/);
+    return m ? { price: Number(m[1]), pct: m[2] !== undefined ? Number(m[2]) : null } : { price: null, pct: null };
+  };
+  const out = [];
+  for (const r of table.rows) {
+    const raw = r.raw[i.name] || '';
+    const fullName = cellText((raw.match(/<a[^>]*>([\s\S]*?)<\/a>/i) || [])[1] || '');
+    const name = fullName.replace(/\s+(NSE\s+|BSE\s+)?SME$/i, '').trim(); // segment is shown as a badge
+    const issue = num(r.cells[i.price]);
+    const listed = pair(r.cells[i.list]);
+    if (!name || !issue || listed.price === null) continue;
+    const g = /₹\s*--/.test(r.cells[i.gmp] || '') ? null : signedNum((String(r.cells[i.gmp] || '').match(/-?[\d.,]+/) || [])[0]);
+    const dayClose = pair(r.cells[i.close]);
+    const ltp = pair(r.cells[i.ltp]);
+    const sme = /\bSME\b/i.test(fullName + ' ' + cellText(raw));
+    const round2 = n => Math.round(n * 100) / 100;
+    out.push({
+      name,
+      url: r.href,
+      listDate: r.cells[i.date] || '',
+      subscription: r.cells[i.sub] && r.cells[i.sub] !== '-' ? r.cells[i.sub] : null,
+      segment: sme ? 'SME' : 'Mainboard',
+      issuePrice: issue,
+      gmp: g,                                   // last GMP before listing
+      gmpPct: g !== null ? round2((g / issue) * 100) : null,
+      estListing: g !== null ? round2(issue + g) : num(r.cells[i.est]),
+      listPrice: listed.price,
+      gain: round2(listed.price - issue),
+      gainPct: listed.pct !== null ? listed.pct : round2(((listed.price - issue) / issue) * 100),
+      gmpError: g !== null ? round2(listed.price - (issue + g)) : null, // actual listing − GMP estimate
+      dayClose: dayClose.price, dayClosePct: dayClose.pct,
+      ltp: ltp.price, ltpPct: ltp.pct,
+      lot: null
+    });
+  }
+  return out;
+}
+
+// IPO detail page (/gmp/<name>/<id>/): its GMP history table has "Est. Profit*" = GMP × market lot.
+// Recover the lot from the row with the largest GMP (most precise division).
+export function lotFromDetailPage(html) {
+  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'est. profit', 'est profit') > -1 && col(t.headers, 'gmp') > -1);
+  if (!table) return null;
+  const gi = table.headers.findIndex(x => x.trim() === 'gmp'); // not "gmp date"
+  if (gi < 0) return null;
+  const pi = col(table.headers, 'est. profit', 'est profit');
+  let best = null;
+  for (const r of table.rows) {
+    const g = num((String(r.cells[gi] || '').match(/₹\s*(-?[\d.,]+)/) || [])[1]);
+    const p = num(r.cells[pi]);
+    if (g && p && g > 0 && p > 0 && (!best || g > best.g)) best = { g, p };
+  }
+  if (!best) return null;
+  const lot = Math.round(best.p / best.g);
+  return lot >= 1 ? lot : null;
+}
+
+// How many listed IPOs to show (and to look up lot sizes for)
+export const LISTED_LIMIT = 15;
+
 export function buildIpoData(pages) {
   const gmpTables = parseHtmlTables(pages.gmp || '');
   const upTables = parseHtmlTables(pages.upcoming || '');
@@ -236,13 +311,36 @@ export function buildIpoData(pages) {
   }
 
   const ig = parseInvestorgain(pages.ig);
+
+  // Listed IPOs: investorgain tracker (has pre-listing GMP) preferred over IPOWatch
+  let listed = parseInvestorgainListed(pages.listed).slice(0, LISTED_LIMIT);
+  let listedSource = 'investorgain';
+  if (listed.length) {
+    const lotByName = new Map(ig.filter(x => x.lot).map(x => [normName(x.name), x.lot]));
+    const lots = pages.lots || {};
+    listed = listed.map(l => {
+      const lot = lots[l.url] || lotByName.get(normName(l.name)) || null;
+      return {
+        ...l,
+        lot,
+        investment: lot ? Math.round(lot * l.issuePrice) : null,
+        plPerLot: lot ? Math.round(lot * l.gain) : null,
+        gmpPlPerLot: lot && l.gmp !== null ? Math.round(lot * l.gmp) : null,
+        nowPlPerLot: lot && l.ltp !== null ? Math.round(lot * (l.ltp - l.issuePrice)) : null
+      };
+    });
+  } else {
+    listed = listings;
+    listedSource = listings.length ? 'ipowatch' : null;
+  }
+
   if (ig.length) {
     return {
       gmp: ig,
       upcoming: ig.filter(x => x.status === 'Upcoming'),
-      listings,
-      sources: { gmp: 'investorgain', listings: listings.length ? 'ipowatch' : null }
+      listings: listed,
+      sources: { gmp: 'investorgain', listings: listedSource }
     };
   }
-  return { gmp, upcoming, listings, sources: { gmp: gmp.length ? 'ipowatch' : null, listings: listings.length ? 'ipowatch' : null } };
+  return { gmp, upcoming, listings: listed, sources: { gmp: gmp.length ? 'ipowatch' : null, listings: listedSource } };
 }
