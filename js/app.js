@@ -59,7 +59,8 @@ function updateClock() {
   const h = String(ist.getHours()).padStart(2, '0');
   const m = String(ist.getMinutes()).padStart(2, '0');
   const s = String(ist.getSeconds()).padStart(2, '0');
-  document.getElementById('clock').textContent = `${h}:${m}:${s} IST`;
+  const clock = document.getElementById('clock');
+  if (clock) clock.textContent = `${h}:${m}:${s} IST`;
 }
 setInterval(updateClock, 1000);
 updateClock();
@@ -113,11 +114,14 @@ function setGauge(score) {
   document.getElementById('needle').setAttribute('y2', y2.toFixed(1));
 
   let label, color;
-  if (score >= 70) { label = 'BULLISH 🐂'; color = 'var(--green)'; }
-  else if (score >= 55) { label = 'MILD BULL 📈'; color = 'var(--green-dim)'; }
-  else if (score >= 45) { label = 'NEUTRAL ↔️'; color = 'var(--amber)'; }
-  else if (score >= 30) { label = 'MILD BEAR 📉'; color = 'var(--red-dim)'; }
-  else { label = 'BEARISH 🐻'; color = 'var(--red)'; }
+  let explain;
+  if (score >= 70) { label = 'BULLISH'; color = 'var(--green)'; explain = 'Trend, today\'s move and global markets mostly point up.'; }
+  else if (score >= 55) { label = 'MILD BULL'; color = 'var(--green)'; explain = 'More signals point up than down, but not strongly.'; }
+  else if (score >= 45) { label = 'NEUTRAL'; color = 'var(--text-dim)'; explain = 'Signals are mixed; no clear direction.'; }
+  else if (score >= 30) { label = 'MILD BEAR'; color = 'var(--red)'; explain = 'More signals point down than up, but not strongly.'; }
+  else { label = 'BEARISH'; color = 'var(--red)'; explain = 'Trend, today\'s move and global markets mostly point down.'; }
+  const ex = document.getElementById('sent-explain');
+  if (ex) ex.textContent = explain;
 
   document.getElementById('sent-label').textContent = label;
   document.getElementById('sent-label').style.color = color;
@@ -131,6 +135,8 @@ function setGauge(score) {
 // ═══════════════════════════════════════════
 // PARSE SPARK ITEM HELPER
 // ═══════════════════════════════════════════
+const optNum = v => v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v);
+
 function parseSparkItem(item) {
   if (!item) return null;
   const sym = item.symbol;
@@ -154,7 +160,10 @@ function parseSparkItem(item) {
     pct: finalPct,
     prev,
     time: meta.regularMarketTime,
-    source: item.source || 'Yahoo'
+    source: item.source || 'Yahoo',
+    high: optNum(meta.regularMarketDayHigh), low: optNum(meta.regularMarketDayLow),
+    yearHigh: optNum(meta.fiftyTwoWeekHigh), yearLow: optNum(meta.fiftyTwoWeekLow),
+    adv: optNum(meta.advances), dec: optNum(meta.declines), unch: optNum(meta.unchanged)
   };
 }
 
@@ -214,40 +223,19 @@ function withSensexConflict(q) {
 
 function freshnessNote(q) {
   if (!q) return '';
-  if (q.stale) return `<span style="color:var(--amber);font-size:10px" title="Yahoo has not updated this index today — value may be the previous close">⚠ STALE</span>`;
-  if (q.delayed) return `<span style="color:var(--amber);font-size:10px" title="Last update ${q.ageMin} min ago">⏱ DELAYED ${q.ageMin}m</span>`;
+  if (q.stale) return `<span style="color:var(--amber);font-size:12px" title="Yahoo has not updated this index today — value may be the previous close">⚠ STALE</span>`;
+  if (q.delayed) return `<span style="color:var(--amber);font-size:12px" title="Last update ${q.ageMin} min ago">⏱ DELAYED ${q.ageMin}m</span>`;
   if (q.conflict) {
     const alt = Number(q.conflict.candle).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    return `<span style="color:var(--amber);font-size:10px" title="After the close Yahoo's live quote and its daily candle disagree. One of them is BSE's VWAP, not the official close. Check bseindia.com for the official value.">⚠ UNVERIFIED · other feed: ${alt}</span>`;
+    return `<span style="color:var(--amber);font-size:12px" title="After the close Yahoo's live quote and its daily candle disagree. One of them is BSE's VWAP, not the official close. Check bseindia.com for the official value.">⚠ UNVERIFIED · other feed: ${alt}</span>`;
   }
   if (!q.asOf) return '';
   const caveat = q.sym === '^BSESN' && q.source !== 'Google' ? ' title="Yahoo feed — after market close it can show BSE VWAP instead of the official closing value"' : '';
-  return `<span style="color:var(--text-muted);font-size:10px"${caveat}>${q.source || 'Yahoo'} · ${q.asOf}${caveat ? ' ⓘ' : ''}</span>`;
-}
-
-function sectorRowInner(name, valStr, q) {
-  if (q && q.stale) {
-    return `
-      <div>
-        <div style="font-family:var(--mono); font-size:11px; font-weight:bold;">${name}</div>
-        <div style="font-family:var(--mono); font-size:10px; color:var(--text-muted);">Last: ${valStr} ${freshnessNote(q)}</div>
-      </div>
-      <div style="text-align:right;font-family:var(--mono);font-size:10px;color:var(--text-muted)">no update<br>today</div>`;
-  }
-  const isUp = q.pct >= 0;
-  const color = isUp ? 'var(--green)' : 'var(--red)';
-  return `
-      <div>
-        <div style="font-family:var(--mono); font-size:11px; font-weight:bold;">${name}</div>
-        <div style="font-family:var(--mono); font-size:10px; color:var(--text-muted);">Current: ${valStr} ${freshnessNote(q)}</div>
-      </div>
-      <div style="text-align:right;">
-        <div style="font-family:var(--mono); font-size:11px; color:${color}; font-weight:bold;">${isUp ? '▲ +' : '▼ -'}${Math.abs(q.pts).toFixed(2)}</div>
-        <div style="font-family:var(--mono); font-size:10px; color:${color};">${isUp ? '+' : ''}${q.pct.toFixed(2)}%</div>
-      </div>`;
+  return `<span style="color:var(--text-muted);font-size:12px"${caveat}>${q.source || 'Yahoo'} · ${q.asOf}${caveat ? ' ⓘ' : ''}</span>`;
 }
 
 let lastKnownSensexPrice = null;
+const latestQuotes = {}; // sym → parsed quote (latest seen), for the snapshot and the indices table
 let sensexCandleToday = null; // today's ^BSESN daily close from history, to flag a disagreeing live quote
 let lastKnownNiftyPrice = null;
 let autoRefreshTimer = null;
@@ -265,29 +253,30 @@ const globalsList = [
   { name: 'CRUDE OIL', sym: 'CL=F', prefix: '$', country: 'GLOBAL' },
   { name: 'GOLD', sym: 'GC=F', prefix: '$', country: 'GLOBAL' },
   { name: 'USD/INR', sym: 'INR=X', prefix: '₹', country: 'INDIA' },
-  { name: 'NIFTY BANK', sym: '^NSEBANK', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY BANK', sym: '^NSEBANK', prefix: '', country: 'SECTOR', group: 'sector' },
   // Yahoo's ^CNXFIN is "NIFTY FINSRV25 50" (a different index, ~6% off); this is Nifty Financial Services
-  { name: 'NIFTY FIN SRV', sym: 'NIFTY_FIN_SERVICE.NS', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY IT', sym: '^CNXIT', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY AUTO', sym: '^CNXAUTO', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY MIDCAP 50', sym: '^NSEMDCP50', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY PHARMA', sym: '^CNXPHARMA', prefix: '', country: 'SECTOR' },
-  { name: 'INDIA VIX', sym: '^INDIAVIX', prefix: '', country: 'SECTOR' },
+  { name: 'NIFTY FIN SRV', sym: 'NIFTY_FIN_SERVICE.NS', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY IT', sym: '^CNXIT', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY AUTO', sym: '^CNXAUTO', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY MIDCAP 50', sym: '^NSEMDCP50', prefix: '', country: 'SECTOR', group: 'broad' },
+  { name: 'NIFTY PHARMA', sym: '^CNXPHARMA', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'INDIA VIX', sym: '^INDIAVIX', prefix: '', country: 'SECTOR', group: 'broad' },
   // From NSE's feed only (see nse-indices.js)
-  { name: 'NIFTY NEXT 50', sym: 'NSE:NEXT50', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY MIDCAP 100', sym: 'NSE:MIDCAP100', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY SMALLCAP 100', sym: 'NSE:SMLCAP100', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY PSU BANK', sym: 'NSE:PSUBANK', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY PVT BANK', sym: 'NSE:PVTBANK', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY FMCG', sym: 'NSE:FMCG', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY METAL', sym: 'NSE:METAL', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY ENERGY', sym: 'NSE:ENERGY', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY OIL & GAS', sym: 'NSE:OILGAS', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY REALTY', sym: 'NSE:REALTY', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY MEDIA', sym: 'NSE:MEDIA', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY HEALTHCARE', sym: 'NSE:HEALTHCARE', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY CONSR DURABLES', sym: 'NSE:CONSRDURBL', prefix: '', country: 'SECTOR' },
-  { name: 'NIFTY INDIA DEFENCE', sym: 'NSE:DEFENCE', prefix: '', country: 'SECTOR' }
+  { name: 'NIFTY 500', sym: 'NSE:N500', prefix: '', country: 'SECTOR', group: 'broad' },
+  { name: 'NIFTY NEXT 50', sym: 'NSE:NEXT50', prefix: '', country: 'SECTOR', group: 'broad' },
+  { name: 'NIFTY MIDCAP 100', sym: 'NSE:MIDCAP100', prefix: '', country: 'SECTOR', group: 'broad' },
+  { name: 'NIFTY SMALLCAP 100', sym: 'NSE:SMLCAP100', prefix: '', country: 'SECTOR', group: 'broad' },
+  { name: 'NIFTY PSU BANK', sym: 'NSE:PSUBANK', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY PVT BANK', sym: 'NSE:PVTBANK', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY FMCG', sym: 'NSE:FMCG', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY METAL', sym: 'NSE:METAL', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY ENERGY', sym: 'NSE:ENERGY', prefix: '', country: 'SECTOR', group: 'theme' },
+  { name: 'NIFTY OIL & GAS', sym: 'NSE:OILGAS', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY REALTY', sym: 'NSE:REALTY', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY MEDIA', sym: 'NSE:MEDIA', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY HEALTHCARE', sym: 'NSE:HEALTHCARE', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY CONSR DURABLES', sym: 'NSE:CONSRDURBL', prefix: '', country: 'SECTOR', group: 'sector' },
+  { name: 'NIFTY INDIA DEFENCE', sym: 'NSE:DEFENCE', prefix: '', country: 'SECTOR', group: 'theme' }
 ];
 
 // ═══════════════════════════════════════════
@@ -493,7 +482,7 @@ async function getForecastData(useLive) {
       name: g.name, country: g.country, sym: g.sym,
       val: g.prefix + (p.price > 1000 ? fmtINR(p.price) : p.price.toFixed(2)),
       change: p.pct, changePts: p.pts,
-      stale: !!p.stale, delayed: !!p.delayed, ageMin: p.ageMin, asOf: p.asOf, source: p.source,
+      stale: !!p.stale, delayed: !!p.delayed, ageMin: p.ageMin, asOf: p.asOf, source: p.source, group: g.group,
       impact: p.stale ? 'STALE' : p.pct >= 0.2 ? 'BULLISH' : p.pct <= -0.2 ? 'BEARISH' : 'NEUTRAL'
     };
   });
@@ -507,6 +496,8 @@ async function getForecastData(useLive) {
 
   // Sentiment: trend signals on Nifty + today's move + major global indices. No news component
   // (headlines are shown, but not scored).
+  Object.assign(latestQuotes, live);
+
   const majors = global_markets.filter(g => ['^DJI', '^GSPC', '^IXIC', '^N225', '^HSI'].includes(g.sym));
   const avgGlobal = majors.length ? majors.reduce((s, g) => s + g.change, 0) / majors.length : 0;
   const trendImpact = Math.max(-25, Math.min(25, nifty.net * 5));
@@ -514,10 +505,9 @@ async function getForecastData(useLive) {
   const globalImpact = Math.max(-10, Math.min(10, avgGlobal * 8));
   const sentimentScore = Math.round(Math.min(100, Math.max(0, 50 + trendImpact + dayImpact + globalImpact)));
   const sgn = n => (n >= 0 ? '+' : '') + n.toFixed(0);
-  const reasonHtml = `<b>MOOD FACTORS:</b><br>
-    📈 Nifty trend (${nifty.bull}▲ / ${nifty.bear}▼): <b>${sgn(trendImpact)}</b><br>
-    🇮🇳 Today's move: <b>${sgn(dayImpact)}</b><br>
-    🌍 Global indices${majors.length ? '' : ' (no data)'}: <b>${sgn(globalImpact)}</b>`;
+  const reasonHtml = `<div class="mf-row"><span>Nifty trend (${nifty.bull}▲ / ${nifty.bear}▼)</span><b>${sgn(trendImpact)}</b></div>
+    <div class="mf-row"><span>Today's move</span><b>${sgn(dayImpact)}</b></div>
+    <div class="mf-row"><span>Global indices${majors.length ? '' : ' (no data)'}</span><b>${sgn(globalImpact)}</b></div>`;
 
   const data = {
     isLive: !!(live['^NSEI'] && live['^BSESN']),
@@ -613,7 +603,9 @@ function fillCard(prefix, a, opts = {}) {
     if (cur) cur.textContent = 'Current: data unavailable';
     return;
   }
-  if (cur) cur.innerHTML = `${a.isLiveQuote ? 'Current' : 'Last close'}: ${opts.currentText || fmtINR(a.current)} ${changeHtml(a.pts, a.dayPct)} ${freshnessNote(a.quote)}`;
+  if (cur) cur.innerHTML = opts.compact
+    ? compactPriceHtml(opts.currentText || fmtINR(a.current), a.pts, a.dayPct)
+    : `${a.isLiveQuote ? 'Current' : 'Last close'}: ${opts.currentText || fmtINR(a.current)} ${changeHtml(a.pts, a.dayPct)} ${freshnessNote(a.quote)}`;
   set(opts.up || '-up', money(a.upside));
   set(opts.dn || '-dn', money(a.downside));
   set(opts.upPct || '-up-pct', `+${a.atrPct.toFixed(2)}%`);
@@ -643,7 +635,7 @@ function populateForecast(data) {
 
   [['gold', data.gold], ['crude', data.crude], ['usdinr', data.usdinr]].forEach(([id, a]) => {
     const money = v => (a?.prefix || '') + fmtINR(v, 2);
-    fillCard(id, a, { money, currentText: a ? money(a.current) : '' });
+    fillCard(id, a, { money, currentText: a ? money(a.current) : '', compact: true });
   });
 
   // Ticker
@@ -663,12 +655,8 @@ function populateForecast(data) {
   document.getElementById('stat-global').textContent = data.majorsTotal ? `${data.majorsUp}/${data.majorsTotal}` : '--';
   document.getElementById('stat-news').textContent = String(data.news.length);
 
-  // Sector performance
-  const sectors = data.global_markets.filter(g => g.country === 'SECTOR');
-  document.getElementById('sector-body').innerHTML = sectors.length ? sectors.map(sec => {
-    const q = { sym: sec.sym, pct: sec.change, pts: sec.changePts, stale: sec.stale, delayed: sec.delayed, ageMin: sec.ageMin, asOf: sec.asOf, source: sec.source };
-    return `<div data-sym="${sec.sym}" style="display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:8px;">${sectorRowInner(sec.name, sec.val, q)}</div>`;
-  }).join('') : '<div style="font-family:var(--mono);font-size:11px;color:var(--text-muted);text-align:center;padding:20px">Live sector quotes unavailable.</div>';
+  renderIndices();
+  renderSnapshot();
 
   const globals = data.global_markets.filter(g => g.country !== 'SECTOR');
   document.getElementById('markets-body').innerHTML = globals.length ? globals.map(m => `
@@ -676,8 +664,7 @@ function populateForecast(data) {
       <td><div class="market-name">${m.name}</div><div class="market-country">${m.country}</div></td>
       <td class="market-price">${m.val}</td>
       <td class="${m.change >= 0 ? 'val-up' : 'val-dn'}">${m.change >= 0 ? '▲' : '▼'} ${Math.abs(m.change).toFixed(2)}%</td>
-      <td><span class="tag ${m.impact === 'BULLISH' ? 'bull' : m.impact === 'BEARISH' ? 'bear' : ''}" style="font-size:8px">${m.impact}</span></td>
-    </tr>`).join('') : '<tr><td colspan="4" style="text-align:center;color:var(--text-muted)">Live global quotes unavailable.</td></tr>';
+    </tr>`).join('') : '<tr><td colspan="3" style="text-align:center;color:var(--text-muted)">Live global quotes unavailable.</td></tr>';
 
   // Key levels (pivots + indicators) — replaces the old invented F&O numbers
   const levelBlock = (title, a) => {
@@ -696,7 +683,7 @@ function populateForecast(data) {
     </div>`;
   };
   document.getElementById('fno-content').innerHTML = levelBlock('NIFTY 50', n) + levelBlock('SENSEX', s) +
-    `<div style="grid-column:1/-1;font-family:var(--mono);font-size:9px;color:var(--text-muted);text-align:center">Classic floor pivots: P=(H+L+C)/3, R1=2P−L, S1=2P−H, R2=P+(H−L), S2=P−(H−L). Option-chain data (max pain, OI) is not included.</div>`;
+    `<div style="grid-column:1/-1;font-family:var(--mono);font-size:11px;color:var(--text-muted);text-align:center">Classic floor pivots: P=(H+L+C)/3, R1=2P−L, S1=2P−H, R2=P+(H−L), S2=P−(H−L). Option-chain data (max pain, OI) is not included.</div>`;
 
   // Real headlines (not scored)
   const ago = t => {
@@ -704,12 +691,12 @@ function populateForecast(data) {
     const m = Math.round((Date.now() / 1000 - t) / 60);
     return m < 60 ? `${m}m ago` : m < 1440 ? `${Math.round(m / 60)}h ago` : `${Math.round(m / 1440)}d ago`;
   };
-  document.getElementById('news-grid').innerHTML = data.news.length ? data.news.slice(0, 9).map(item => `
-    <a class="news-card" href="${escapeHTML(item.link)}" target="_blank" rel="noopener" style="text-decoration:none;color:inherit;display:block">
-      <div class="news-source">${escapeHTML(item.publisher || 'NEWS')} ${item.time ? '· ' + ago(item.time) : ''}</div>
-      <div class="news-headline">${escapeHTML(item.title)}</div>
+  document.getElementById('news-grid').innerHTML = data.news.length ? data.news.slice(0, 12).map(item => `
+    <a class="news-item" href="${escapeHTML(item.link)}" target="_blank" rel="noopener">
+      <span class="news-meta">${escapeHTML(item.publisher || 'News')}${item.time ? ' · ' + ago(item.time) : ''}</span>
+      <span class="news-title">${escapeHTML(item.title)}</span>
     </a>`).join('') :
-    '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:11px;padding:40px 0">Headlines unavailable right now.</div>';
+    '<div class="empty-note">Headlines unavailable right now.</div>';
 
   const stamp = new Date(data.fetchedAt).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' });
   document.getElementById('last-updated').textContent = `Last Updated: ${stamp} IST${data.fromCache ? ' (cached)' : ''}`;
@@ -751,6 +738,7 @@ function applyLiveQuotesUpdate(liveDataArray) {
   parseAllQuotes(liveDataArray).forEach(item => {
     let parsed = item;
     const sym = parsed.sym;
+    latestQuotes[sym] = sym === '^BSESN' ? withSensexConflict(parsed) : parsed;
 
     if (sym === '^BSESN') {
       parsed = withSensexConflict(parsed);
@@ -809,14 +797,6 @@ function applyLiveQuotesUpdate(liveDataArray) {
           tickerData[tIdx].chg = parsed.stale ? 'STALE' : (parsed.pct >= 0 ? '+' : '') + parsed.pct.toFixed(2) + '%';
           tickerData[tIdx].up = parsed.pct >= 0;
         }
-        if (match.country === 'SECTOR') {
-          const sectorEls = document.querySelectorAll('#sector-body > div');
-          sectorEls.forEach(row => {
-            if (row.dataset.sym === match.sym) {
-              row.innerHTML = sectorRowInner(match.name, valStr, parsed);
-            }
-          });
-        }
         if (match.name === 'GOLD') popExtraCardLive('gold', valStr, parsed.pct, parsed.pts);
         if (match.name === 'CRUDE OIL') popExtraCardLive('crude', valStr, parsed.pct, parsed.pts);
         if (match.name === 'USD/INR') popExtraCardLive('usdinr', valStr, parsed.pct, parsed.pts);
@@ -824,14 +804,128 @@ function applyLiveQuotesUpdate(liveDataArray) {
     }
   });
   buildTicker();
+  renderIndices();
+  renderSnapshot();
 }
 
 function popExtraCardLive(id, valStr, pct, pts) {
   const el = document.getElementById(`${id}-current`);
-  if (!el) return;
-  const isUp = pct >= 0;
-  el.innerHTML = `Current: ${valStr} <span style="font-size:13px; font-weight:600; margin-left:8px; color:var(--${isUp ? 'green' : 'red'})">${isUp ? '▲ +' : '▼ -'}${Math.abs(pts).toFixed(2)} (${isUp ? '+' : ''}${pct.toFixed(2)}%)</span>`;
+  if (el) el.innerHTML = compactPriceHtml(valStr, pts, pct);
 }
+
+function compactPriceHtml(valStr, pts, pct) {
+  if (pct == null || isNaN(pct)) return `<span class="cm-price">${valStr}</span>`;
+  const up = pct >= 0;
+  return `<span class="cm-price">${valStr}</span><span class="cm-chg ${up ? 'up' : 'dn'}">${up ? '+' : ''}${pct.toFixed(2)}%</span>`;
+}
+
+// ═══════════════════════════════════════════
+// SNAPSHOT (top of page) + INDIAN INDICES SECTION
+// ═══════════════════════════════════════════
+const SNAPSHOT = [
+  { sym: '^NSEI', name: 'NIFTY 50' }, { sym: '^BSESN', name: 'SENSEX' }, { sym: '^NSEBANK', name: 'BANK NIFTY' },
+  { sym: '^INDIAVIX', name: 'INDIA VIX' }, { sym: 'GC=F', name: 'GOLD', prefix: '$' },
+  { sym: 'CL=F', name: 'CRUDE OIL', prefix: '$' }, { sym: 'INR=X', name: 'USD/INR', prefix: '₹' }
+];
+const fmtNum = n => Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function rangeBar(q) {
+  if (!(q && q.high > q.low && q.price >= q.low && q.price <= q.high)) return '';
+  const pos = ((q.price - q.low) / (q.high - q.low)) * 100;
+  return `<div class="rng" title="Day range ${fmtNum(q.low)} – ${fmtNum(q.high)}"><span class="rng-lo">${fmtNum(q.low)}</span><span class="rng-track"><span class="rng-dot" style="left:${pos.toFixed(1)}%"></span></span><span class="rng-hi">${fmtNum(q.high)}</span></div>`;
+}
+
+function renderSnapshot() {
+  const box = document.getElementById('snap-chips');
+  if (!box) return;
+  const chips = SNAPSHOT.filter(c => latestQuotes[c.sym]).map(c => {
+    const q = latestQuotes[c.sym];
+    const up = q.pct >= 0;
+    const note = q.stale ? '<span class="snap-flag">stale</span>' : q.conflict ? '<span class="snap-flag" title="Live quote and daily candle disagree">unverified</span>' : '';
+    return `<div class="snap-chip">
+      <div class="snap-name">${c.name}${note}</div>
+      <div class="snap-val">${c.prefix || ''}${fmtNum(q.price)}</div>
+      <div class="snap-chg ${up ? 'up' : 'dn'}">${up ? '▲' : '▼'} ${Math.abs(q.pts).toFixed(2)} (${up ? '+' : ''}${q.pct.toFixed(2)}%)</div>
+      ${rangeBar(q)}
+    </div>`;
+  });
+  if (chips.length) box.innerHTML = chips.join('');
+
+  const b = latestQuotes['NSE:N500'];
+  const el = document.getElementById('breadth');
+  if (el && b && b.adv != null && b.dec != null) {
+    const tot = b.adv + b.dec + (b.unch || 0);
+    if (tot > 0) {
+      const a = (b.adv / tot) * 100, d = (b.dec / tot) * 100;
+      el.hidden = false;
+      el.innerHTML = `<div class="breadth-head"><span>Market breadth · Nifty 500 stocks</span><span><b class="up">${b.adv} advancing</b> · <b class="dn">${b.dec} declining</b>${b.unch ? ` · ${b.unch} unchanged` : ''}</span></div>
+        <div class="breadth-bar" role="img" aria-label="${b.adv} advancing, ${b.dec} declining"><span class="up" style="width:${a.toFixed(1)}%"></span><span class="flat" style="width:${(100 - a - d).toFixed(1)}%"></span><span class="dn" style="width:${d.toFixed(1)}%"></span></div>`;
+    }
+  }
+}
+
+let idxGroup = 'broad';
+let idxView = 'table';
+function setIdxGroup(g) {
+  idxGroup = g;
+  document.querySelectorAll('.idx-tab').forEach(b => b.classList.toggle('active', b.dataset.group === g));
+  renderIndices();
+}
+function setIdxView(v) {
+  idxView = v;
+  document.querySelectorAll('.idx-view button').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  renderIndices();
+}
+
+function renderIndices() {
+  const body = document.getElementById('sector-body');
+  if (!body) return;
+  const rows = globalsList.filter(g => g.country === 'SECTOR' && g.group === idxGroup && latestQuotes[g.sym]).map(g => ({ g, q: latestQuotes[g.sym] }));
+  if (!rows.length) { body.innerHTML = '<div class="empty-note">Live index quotes unavailable.</div>'; return; }
+  const first = rows.find(r => r.q.asOf);
+  const asof = document.getElementById('idx-asof');
+  if (asof && first) asof.textContent = `${first.q.source || 'NSE'} · as of ${first.q.asOf}`;
+  if (idxView === 'heat') {
+    body.innerHTML = `<div class="heat-grid">${rows.slice().sort((a, b) => b.q.pct - a.q.pct).map(({ g, q }) => {
+      const k = Math.min(1, Math.abs(q.pct) / 2.5);
+      const bg = q.pct >= 0 ? `rgba(45, 212, 191, ${(0.12 + k * 0.5).toFixed(2)})` : `rgba(251, 113, 133, ${(0.12 + k * 0.5).toFixed(2)})`;
+      return `<div class="heat-tile" style="background:${bg}" title="${g.name}: ${fmtNum(q.price)}"><span class="heat-name">${g.name.replace(/^NIFTY /, '')}</span><span class="heat-pct">${q.pct >= 0 ? '+' : ''}${q.pct.toFixed(2)}%</span></div>`;
+    }).join('')}</div>`;
+    return;
+  }
+  body.innerHTML = `<table class="idx-table"><thead><tr><th>Index</th><th class="num">Last</th><th class="num">Change</th><th class="num">% Chg</th><th class="rng-col">Day range</th><th class="num hide-sm">52-week high</th></tr></thead><tbody>${rows.map(({ g, q }) => {
+    const up = q.pct >= 0;
+    const flag = q.stale ? ' <span class="snap-flag">stale</span>' : q.delayed ? ` <span class="snap-flag">${q.ageMin}m old</span>` : '';
+    return `<tr><td class="idx-name">${g.name}${flag}</td><td class="num">${fmtNum(q.price)}</td><td class="num ${up ? 'val-up' : 'val-dn'}">${up ? '+' : '−'}${Math.abs(q.pts).toFixed(2)}</td><td class="num ${up ? 'val-up' : 'val-dn'}">${up ? '+' : ''}${q.pct.toFixed(2)}%</td><td class="rng-col">${rangeBar(q) || '<span class="muted">—</span>'}</td><td class="num hide-sm">${q.yearHigh ? fmtNum(q.yearHigh) : '—'}</td></tr>`;
+  }).join('')}</tbody></table>`;
+}
+
+// ═══════════════════════════════════════════
+// SECTION NAV (sticky on desktop, bottom bar on phones) + mobile search
+// ═══════════════════════════════════════════
+function toggleMobileSearch() {
+  const h = document.querySelector('header');
+  h.classList.toggle('show-search');
+  if (h.classList.contains('show-search')) document.getElementById('stock-search').focus();
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  const header = document.querySelector('header');
+  const setH = () => document.documentElement.style.setProperty('--header-h', `${header.offsetHeight}px`);
+  setH();
+  window.addEventListener('resize', setH);
+  const links = [...document.querySelectorAll('#section-nav a')];
+  const secs = links.map(a => document.getElementById(a.dataset.sec)).filter(Boolean);
+  if (!('IntersectionObserver' in window)) return;
+  const visible = new Map();
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => visible.set(e.target.id, e.isIntersecting ? e.intersectionRatio : 0));
+    let best = null, bestR = 0;
+    secs.forEach(sec => { const r = visible.get(sec.id) || 0; if (r > bestR) { bestR = r; best = sec.id; } });
+    if (best) links.forEach(a => a.classList.toggle('active', a.dataset.sec === best));
+  }, { threshold: [0, 0.1, 0.25, 0.5, 0.75, 1], rootMargin: '-80px 0px -35% 0px' });
+  secs.forEach(sec => io.observe(sec));
+});
 
 async function triggerManualRefresh() {
   const spinHeader = document.getElementById('quick-refresh-icon');
@@ -873,7 +967,7 @@ function handleLiveToggleChange() {
 function renderTextOutputs(data) {
   const lang = document.getElementById('lang-toggle')?.value || 'en';
   const risk = document.getElementById('risk-mode')?.value || 'swing';
-  const pre = txt => `<pre style="font-family:var(--mono);font-size:11px;line-height:1.9;color:var(--text-dim);white-space:pre-wrap">${escapeHTML(txt)}</pre>`;
+  const pre = txt => `<pre style="font-family:var(--mono);font-size:13px;line-height:1.9;color:var(--text-dim);white-space:pre-wrap">${escapeHTML(txt)}</pre>`;
   const cacheNote = data.fromCache ? `⚠️ Showing cached data from ${new Date(data.fetchedAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST — live data could not be loaded.\n\n` : '';
   document.getElementById('analysis-output').innerHTML = pre(cacheNote + buildAnalysisText(data, lang));
   document.getElementById('strategy-output').innerHTML = pre(generateStrategyText(data, risk, lang));
@@ -902,7 +996,7 @@ async function runAnalysis() {
     populateForecast(data);
     renderTextOutputs(data);
   } catch (err) {
-    output.innerHTML = `<span style="color:var(--red);font-family:var(--mono);font-size:11px">${escapeHTML(err.message)}<br><br>Nothing is simulated — the dashboard only shows real data. Try 🔄 again in a minute.</span>`;
+    output.innerHTML = `<span style="color:var(--red);font-family:var(--mono);font-size:13px">${escapeHTML(err.message)}<br><br>Nothing is simulated — the dashboard only shows real data. Try 🔄 again in a minute.</span>`;
   }
 
   thinking.classList.remove('show');
@@ -925,6 +1019,7 @@ setGauge(50);
 // ⏰ MARKET HOURS STATUS & COUNTDOWN
 // ═══════════════════════════════════════════
 function updateMarketStatus() {
+  if (!document.getElementById('mkt-status') || !document.getElementById('stat-countdown')) return;
   const now = new Date();
   const ist = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
   const h = ist.getHours(), m = ist.getMinutes(), day = ist.getDay();
@@ -1156,7 +1251,7 @@ async function searchStock() {
         const change = parsed.pct.toFixed(2);
         const isUp = parsed.pct >= 0;
         html += `<div class="search-result-item" style="cursor:pointer" onclick="document.getElementById('stock-search').value=''; document.getElementById('search-results').classList.remove('show'); initTVChart('${tvSymbol}'); window.scrollTo({top: document.getElementById('tv-chart').offsetTop - 100, behavior: 'smooth'});">
-          <div class="sr-name">${escapeHTML(name)} <span style="font-size:10px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
+          <div class="sr-name">${escapeHTML(name)} <span style="font-size:12px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
           <div class="sr-row">
             <span class="sr-price">${escapeHTML(price)}</span>
             <span class="sr-change" style="color:var(--${isUp ? 'green' : 'red'})">${isUp ? '▲ +' : '▼ -'}${Math.abs(change)}%</span>
@@ -1165,7 +1260,7 @@ async function searchStock() {
         </div>`;
       } else {
         html += `<div class="search-result-item" style="cursor:pointer" onclick="document.getElementById('stock-search').value=''; document.getElementById('search-results').classList.remove('show'); initTVChart('${tvSymbol}'); window.scrollTo({top: document.getElementById('tv-chart').offsetTop - 100, behavior: 'smooth'});">
-          <div class="sr-name">${escapeHTML(name)} <span style="font-size:10px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
+          <div class="sr-name">${escapeHTML(name)} <span style="font-size:12px;color:var(--text-muted)">(${escapeHTML(sym)})</span></div>
           <div class="sr-detail">Click to view TradingView chart</div>
         </div>`;
       }
@@ -1264,64 +1359,21 @@ if ('caches' in window) {
     for (let name of names) caches.delete(name);
   });
 }
-function buildExtraCard(id, title, colorHex) {
+function buildExtraCard(id, title) {
   return `
-    <div class="panel forecast-card" id="${id}-panel">
-      <div class="panel-header">
-        <div class="panel-title">
-          <span class="dot" style="background:${colorHex}"></span>
-          ${title} — OUTLOOK
-        </div>
-        <div class="tag" id="${id}-tag">ANALYZING...</div>
-      </div>
-      <div class="forecast-body">
-        <div class="index-name" style="color:${colorHex};text-shadow:0 0 10px ${colorHex}55">${title}</div>
-        <div class="current-val" id="${id}-current">Current: Loading...</div>
-
-        <div class="forecast-row">
-          <div class="f-box up">
-            <div class="f-label">▲ RANGE HIGH (+1 ATR)</div>
-            <div class="f-val up" id="${id}-up">--</div>
-            <div class="f-pct up" id="${id}-up-pct">+0.00%</div>
-          </div>
-          <div class="f-box dn">
-            <div class="f-label">▼ RANGE LOW (−1 ATR)</div>
-            <div class="f-val dn" id="${id}-dn">--</div>
-            <div class="f-pct dn" id="${id}-dn-pct">-0.00%</div>
-          </div>
-        </div>
-
-        <div class="forecast-row">
-          <div class="f-box" style="border-color:rgba(255,171,0,0.3)">
-            <div class="f-label" style="color:var(--amber)">🎯 R1 RESISTANCE</div>
-            <div class="f-val" style="color:var(--amber)" id="${id}-res">--</div>
-          </div>
-          <div class="f-box" style="border-color:rgba(124,77,255,0.3)">
-            <div class="f-label" style="color:var(--purple)">🛡 S1 SUPPORT</div>
-            <div class="f-val" style="color:var(--purple)" id="${id}-sup">--</div>
-          </div>
-        </div>
-
-        <div class="confidence-section">
-          <div class="conf-label">
-            <span title="How often the next session stayed inside close ± ATR over the last 60 sessions">RANGE HIT-RATE (60D)</span>
-            <span class="conf-val" id="${id}-conf">--%</span>
-          </div>
-          <div class="conf-bar-wrap">
-            <div class="conf-bar" id="${id}-conf-bar" style="width:0%; background: linear-gradient(90deg, #333, ${colorHex}); box-shadow: 0 0 10px ${colorHex}88"></div>
-          </div>
-        </div>
-
-        <div class="mini-chart" id="${id}-chart"></div>
-      </div>
-    </div>
-  `;
+    <tr id="${id}-panel">
+      <td class="cm-name">${title}</td>
+      <td class="num" id="${id}-current">—</td>
+      <td class="num" id="${id}-dn">--</td>
+      <td class="num" id="${id}-up">--</td>
+      <td class="num" id="${id}-sup">--</td>
+      <td class="num" id="${id}-res">--</td>
+      <td><span class="tag" id="${id}-tag">…</span></td>
+    </tr>`;
 }
 
-document.getElementById('extra-cards').innerHTML = 
-  buildExtraCard('gold', 'GOLD', 'var(--amber)') +
-  buildExtraCard('crude', 'CRUDE OIL', 'var(--text-muted)') +
-  buildExtraCard('usdinr', 'USD/INR', 'var(--green)');
+document.getElementById('extra-cards').innerHTML =
+  buildExtraCard('gold', 'GOLD') + buildExtraCard('crude', 'CRUDE OIL') + buildExtraCard('usdinr', 'USD/INR');
 
 // Automatically fetch live market data on page load and start 15s live auto-update loop
 document.addEventListener('DOMContentLoaded', () => {
@@ -1362,7 +1414,7 @@ async function loadEconomicCalendar() {
       const label = d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
       const when = days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days}d`;
       const impact = ['high', 'med', 'low'].includes(e.impact) ? e.impact : 'med';
-      return `<div class="cal-item"><span class="cal-date">${label}</span><span class="cal-event">${escapeHTML(e.event)} <span style="color:var(--text-muted);font-size:10px">· ${when}</span></span><span class="cal-impact ${impact}">${impact.toUpperCase()}</span></div>`;
+      return `<div class="cal-item"><span class="cal-date">${label}</span><span class="cal-event">${escapeHTML(e.event)} <span style="color:var(--text-muted);font-size:12px">· ${when}</span></span><span class="cal-impact ${impact}">${impact.toUpperCase()}</span></div>`;
     }).join('');
   } catch (err) {
     box.innerHTML = '<div class="cal-item"><span class="cal-event" style="color:var(--text-muted)">Calendar unavailable.</span></div>';
@@ -1506,6 +1558,9 @@ function renderIpo() {
   document.getElementById('ipo-stat-top-sub').textContent = top ? `${top.name} · GMP ${ipoRupee(top.gmp)}` : ' ';
   const recent = groups.listed.filter(l => l.gainPct !== null);
   const avg = recent.length ? recent.reduce((s, l) => s + l.gainPct, 0) / recent.length : null;
+  const gainN = recent.filter(l => l.gainPct > 0).length, lossN = recent.filter(l => l.gainPct < 0).length;
+  document.getElementById('ipo-stat-gl').innerHTML = recent.length ? `<span class="ipo-pos">${gainN}</span> / <span class="ipo-neg">${lossN}</span>` : '—';
+  document.getElementById('ipo-stat-gl-sub').textContent = recent.length ? `Of the last ${recent.length} listings` : ' ';
   document.getElementById('ipo-stat-avg').innerHTML = avg !== null ? ipoSigned(Math.round(avg * 100) / 100, '%') : '—';
   document.getElementById('ipo-stat-avg-sub').textContent = recent.length ? `Last ${recent.length} listings · ${recent.filter(l => l.gainPct > 0).length} positive` : ' ';
 
@@ -1702,7 +1757,7 @@ async function loadPortfolio(silent = false) {
           <td>₹${ltp.toFixed(2)}</td>
           <td style="color:${pnlColor}">
             ${sign}₹${Math.round(pnl).toLocaleString('en-IN')}<br>
-            <span style="font-size:9px">(${sign}${pnlPct.toFixed(2)}%)</span>
+            <span style="font-size:11px">(${sign}${pnlPct.toFixed(2)}%)</span>
           </td>
           <td class="pf-del" onclick="deletePfItem(${i})" title="Delete">✕</td>
         </tr>

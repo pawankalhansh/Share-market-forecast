@@ -20,15 +20,16 @@
 
   <header>
     <div class="logo">
-      <div class="logo-icon">📡</div>
+      <div class="logo-icon" aria-hidden="true">📡</div>
       <div>
         <h1 class="logo-text">SHARE MARKET FORECAST</h1>
         <div class="logo-sub">Indian Market Outlook, Levels &amp; IPO GMP</div>
       </div>
     </div>
     <div class="header-right">
+      <button class="search-toggle" id="search-toggle" aria-label="Search stocks" onclick="toggleMobileSearch()">Search</button>
       <div class="search-wrap">
-        <input class="search-input" id="stock-search" aria-label="Search stocks" type="text" placeholder="🔍 Search Stock..."
+        <input class="search-input" id="stock-search" aria-label="Search stocks" type="text" placeholder="Search stock…"
           autocomplete="off" oninput="onSearchInput()" onkeydown="if(event.key==='Enter')searchStock()">
         <div class="search-results" id="search-results"></div>
       </div>
@@ -39,7 +40,7 @@
         <span id="sync-status">LIVE SYNC (15s)</span>
       </div>
       <button class="quick-refresh-btn" id="quick-refresh-btn" onclick="triggerManualRefresh()" title="Refresh live market data now">
-        <span id="quick-refresh-icon">🔄</span> Refresh
+        <span id="quick-refresh-icon" aria-hidden="true">↻</span> <span class="qr-text">Refresh</span>
       </button>
       <div class="current-time" id="clock">--:--:-- IST</div>
     </div>
@@ -52,7 +53,23 @@
     </div>
   </div>
 
-  <div class="main">
+  <nav class="section-nav" id="section-nav" aria-label="Sections">
+    <a href="#snapshot" data-sec="snapshot"><span class="sn-ico" aria-hidden="true">◉</span>Overview</a>
+    <a href="#outlook" data-sec="outlook"><span class="sn-ico" aria-hidden="true">◇</span>Outlook</a>
+    <a href="#indices" data-sec="indices"><span class="sn-ico" aria-hidden="true">▤</span>Indices</a>
+    <a href="#ipo-panel" data-sec="ipo-panel"><span class="sn-ico" aria-hidden="true">₹</span>IPO</a>
+    <a href="#news" data-sec="news"><span class="sn-ico" aria-hidden="true">≡</span>News</a>
+    <a href="#tools" data-sec="tools"><span class="sn-ico" aria-hidden="true">⚙</span>Tools</a>
+  </nav>
+
+  <section class="snapshot" id="snapshot" aria-label="Market snapshot">
+    <div class="snap-chips" id="snap-chips">
+      <div class="snap-chip loading">Loading live prices…</div>
+    </div>
+    <div class="breadth" id="breadth" hidden></div>
+  </section>
+
+  <div class="main" id="outlook">
 
     <div class="panel forecast-card" id="sensex-panel">
       <div class="panel-header">
@@ -80,13 +97,13 @@
         </div>
 
         <div class="forecast-row">
-          <div class="f-box" style="border-color:rgba(255,171,0,0.3)">
-            <div class="f-label" style="color:var(--amber)">🎯 R1 RESISTANCE</div>
-            <div class="f-val" style="color:var(--amber)" id="s-res">--</div>
+          <div class="f-box lvl">
+            <div class="f-label">R1 RESISTANCE</div>
+            <div class="f-val" id="s-res">--</div>
           </div>
-          <div class="f-box" style="border-color:rgba(124,77,255,0.3)">
-            <div class="f-label" style="color:var(--purple)">🛡 S1 SUPPORT</div>
-            <div class="f-val" style="color:var(--purple)" id="s-sup">--</div>
+          <div class="f-box lvl">
+            <div class="f-label">S1 SUPPORT</div>
+            <div class="f-val" id="s-sup">--</div>
           </div>
         </div>
 
@@ -130,13 +147,13 @@
         </div>
 
         <div class="forecast-row">
-          <div class="f-box" style="border-color:rgba(255,171,0,0.3)">
-            <div class="f-label" style="color:var(--amber)">🎯 R1 RESISTANCE</div>
-            <div class="f-val" style="color:var(--amber)" id="n-res">--</div>
+          <div class="f-box lvl">
+            <div class="f-label">R1 RESISTANCE</div>
+            <div class="f-val" id="n-res">--</div>
           </div>
-          <div class="f-box" style="border-color:rgba(124,77,255,0.3)">
-            <div class="f-label" style="color:var(--purple)">🛡 S1 SUPPORT</div>
-            <div class="f-val" style="color:var(--purple)" id="n-sup">--</div>
+          <div class="f-box lvl">
+            <div class="f-label">S1 SUPPORT</div>
+            <div class="f-val" id="n-sup">--</div>
           </div>
         </div>
 
@@ -154,7 +171,18 @@
       </div>
     </div>
 
-    <div id="extra-cards" style="display:contents"></div>
+    <div class="panel commod-panel">
+      <div class="panel-header">
+        <div class="panel-title" role="heading" aria-level="2"><span class="dot"></span>COMMODITIES &amp; CURRENCY — OUTLOOK</div>
+        <div class="panel-note">Range = price ± ATR(14) · R1/S1 = floor pivots</div>
+      </div>
+      <div class="commod-table-wrap">
+        <table class="commod-table">
+          <thead><tr><th>Asset</th><th class="num">Price</th><th class="num">Range low</th><th class="num">Range high</th><th class="num">S1</th><th class="num">R1</th><th>Bias</th></tr></thead>
+          <tbody id="extra-cards"></tbody>
+        </table>
+      </div>
+    </div>
 
     <div class="sidebar">
 
@@ -182,8 +210,10 @@
             </svg>
           </div>
           <div class="sentiment-label" id="sent-label" style="color:var(--text-dim)">LOADING...</div>
+          <div class="gauge-zones" aria-hidden="true"><span>Bearish</span><span>Neutral</span><span>Bullish</span></div>
           <div class="sentiment-score" id="sent-score">Score: --/100</div>
-          <div class="sentiment-reason" id="sent-reason" style="font-size:10px;color:var(--text-dim);margin-top:12px;text-align:center;line-height:1.6;background:var(--surface);padding:8px;border-radius:6px;border:1px solid var(--border)">Loading mood factors...</div>
+          <div class="sentiment-explain" id="sent-explain"></div>
+          <div class="sentiment-reason" id="sent-reason" class="sentiment-reason">Loading mood factors...</div>
         </div>
       </div>
 
@@ -197,75 +227,89 @@
               <th>Market</th>
               <th>Price</th>
               <th>Change</th>
-              <th>Impact</th>
             </tr>
           </thead>
           <tbody id="markets-body">
             <tr>
-              <td colspan="4"
-                style="text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:10px;padding:20px">
+              <td colspan="3"
+                style="text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:12px;padding:20px">
                 Loading...</td>
             </tr>
           </tbody>
         </table>
       </div>
 
-      <div class="panel">
+      <!-- Economic Calendar -->
+      <div class="panel cal-panel">
         <div class="panel-header">
-          <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--blue)"></span>SECTOR PERFORMANCE</div>
-          <div class="tag bull">LIVE</div>
+          <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>ECONOMIC CALENDAR</div>
+          <div class="tag">UPCOMING</div>
         </div>
-        <div id="sector-body" style="padding: 16px; display:flex; flex-direction:column; gap:12px; max-height:520px; overflow-y:auto;">
-          <div style="text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:10px;padding:10px">
-            Loading live prices...
-          </div>
+        <div id="eco-calendar">
+          <div class="cal-item"><span class="cal-event" style="color:var(--text-muted)">Loading events…</span></div>
         </div>
       </div>
+
 
     </div>
 
-    <!-- Economic Calendar -->
-    <div class="panel" style="margin-top:0">
+
+    <!-- Market news -->
+    <div class="panel news-panel" id="news">
       <div class="panel-header">
-        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>ECONOMIC CALENDAR</div>
-        <div class="tag">UPCOMING</div>
+        <div class="panel-title" role="heading" aria-level="2"><span class="dot"></span>MARKET NEWS</div>
+        <div class="panel-note">ET · Mint · BusinessLine · CNBC-TV18</div>
       </div>
-      <div id="eco-calendar">
-        <div class="cal-item"><span class="cal-event" style="color:var(--text-muted)">Loading events…</span></div>
+      <div class="news-list" id="news-grid">
+        <div class="empty-note">Loading market headlines…</div>
       </div>
     </div>
 
   </div>
 
+  <section class="panel indices-panel" id="indices" aria-label="Indian indices">
+    <div class="panel-header">
+      <div class="panel-title" role="heading" aria-level="2"><span class="dot"></span>INDIAN INDICES</div>
+      <div class="panel-note" id="idx-asof">NSE</div>
+    </div>
+    <div class="idx-toolbar">
+      <div class="idx-tabs" role="tablist">
+        <button class="idx-tab active" data-group="broad" onclick="setIdxGroup('broad')">Broad market</button>
+        <button class="idx-tab" data-group="sector" onclick="setIdxGroup('sector')">Sectoral</button>
+        <button class="idx-tab" data-group="theme" onclick="setIdxGroup('theme')">Thematic</button>
+      </div>
+      <div class="idx-view">
+        <button class="active" data-view="table" onclick="setIdxView('table')">Table</button>
+        <button data-view="heat" onclick="setIdxView('heat')">Heatmap</button>
+      </div>
+    </div>
+    <div id="sector-body" class="idx-body"><div class="empty-note">Loading live prices…</div></div>
+  </section>
+
   <div class="stats-row">
     <div class="stat-card s1">
-      <div class="stat-icon">⏰</div>
-      <div class="stat-val bl" id="stat-countdown">--:--</div>
+            <div class="stat-val" id="stat-countdown">--:--</div>
       <div class="stat-label" id="stat-countdown-label">Market Timer</div>
     </div>
     <div class="stat-card s2">
-      <div class="stat-icon">📈</div>
-      <div class="stat-val up" id="stat-bull">--</div>
+            <div class="stat-val up" id="stat-bull">--</div>
       <div class="stat-label">Bullish Signals</div>
     </div>
     <div class="stat-card s3">
-      <div class="stat-icon">📉</div>
-      <div class="stat-val dn" id="stat-bear">--</div>
+            <div class="stat-val dn" id="stat-bear">--</div>
       <div class="stat-label">Bearish Signals</div>
     </div>
     <div class="stat-card s4">
-      <div class="stat-icon">🌏</div>
-      <div class="stat-val am" id="stat-global">--</div>
+            <div class="stat-val" id="stat-global">--</div>
       <div class="stat-label">Global Indices Up</div>
     </div>
     <div class="stat-card s5">
-      <div class="stat-icon">🗞️</div>
-      <div class="stat-val bl" id="stat-news">--</div>
+            <div class="stat-val" id="stat-news">--</div>
       <div class="stat-label">Headlines Loaded</div>
     </div>
   </div>
 
-  <div class="panel ai-panel">
+  <div class="panel ai-panel" id="engine">
     <div class="panel-header">
       <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--green)"></span>SHARE MARKET OUTLOOK ENGINE —
         RULE-BASED (ATR · PIVOTS · DMA · RSI)</div>
@@ -275,10 +319,9 @@
     </div>
 
     <div class="ai-tabs">
-      <button class="ai-tab active" onclick="switchTab('analysis',this)">🧠 ANALYSIS</button>
-      <button class="ai-tab" onclick="switchTab('fno',this)">📊 KEY LEVELS</button>
-      <button class="ai-tab" onclick="switchTab('news',this)">🌐 MARKET NEWS</button>
-      <button class="ai-tab" onclick="switchTab('strategy',this)">🎯 LEVEL PLAN</button>
+      <button class="ai-tab active" onclick="switchTab('analysis',this)">Analysis</button>
+      <button class="ai-tab" onclick="switchTab('fno',this)">Key levels</button>
+      <button class="ai-tab" onclick="switchTab('strategy',this)">Level plan</button>
     </div>
 
     <div class="ai-body">
@@ -309,17 +352,8 @@ How the outlook is built (no AI, no randomness):
         <div id="tab-fno" class="tab-pane">
           <div class="fno-grid" id="fno-content">
             <div
-              style="grid-column:span 2;text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:11px;padding:40px 0">
+              style="grid-column:span 2;text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:13px;padding:40px 0">
               Loading pivots and key levels...
-            </div>
-          </div>
-        </div>
-
-        <div id="tab-news" class="tab-pane">
-          <div class="news-grid" id="news-grid">
-            <div
-              style="grid-column:span 3;text-align:center;color:var(--text-muted);font-family:var(--mono);font-size:11px;padding:40px 0">
-              Loading market headlines...
             </div>
           </div>
         </div>
@@ -335,30 +369,29 @@ How the outlook is built (no AI, no randomness):
       <div style="padding: 0 20px 20px">
         <div style="display:flex; justify-content:center; gap: 15px; margin-bottom:12px; align-items:center; flex-wrap:wrap">
           <label style="color:var(--text-muted);font-family:var(--mono);font-size:12px;cursor:pointer;display:flex;align-items:center;gap:6px">
-            <input type="checkbox" id="liveToggle" checked onchange="handleLiveToggleChange()"> ⚡ Live Auto-Update (15s)
+            <input type="checkbox" id="liveToggle" checked onchange="handleLiveToggleChange()"> Live auto-update (15s)
           </label>
-          <select id="risk-mode" aria-label="Trading style" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:11px;outline:none;cursor:pointer">
-            <option value="intraday">⚡ Intraday</option>
-            <option value="swing" selected>🌊 Swing</option>
-            <option value="beginner">🛡️ Beginner</option>
+          <select id="risk-mode" aria-label="Trading style" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:13px;outline:none;cursor:pointer">
+            <option value="intraday">Intraday</option>
+            <option value="swing" selected>Swing</option>
+            <option value="beginner">Beginner</option>
           </select>
-          <select id="lang-toggle" aria-label="Language" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:11px;outline:none;cursor:pointer">
+          <select id="lang-toggle" aria-label="Language" onchange="onConfigChange()" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:4px 8px;font-family:var(--mono);font-size:13px;outline:none;cursor:pointer">
             <option value="en" selected>English</option>
             <option value="hi">Hinglish</option>
           </select>
         </div>
         <div style="display:flex; gap:10px; width:100%">
           <button class="analyze-btn" id="analyzeBtn" onclick="runAnalysis()" style="flex:1">
-            <span class="btn-icon">🔮</span>
-            RUN ANALYSIS — MARKET OUTLOOK
+                        RUN ANALYSIS — MARKET OUTLOOK
           </button>
           <button class="quick-refresh-btn" id="mainRefreshBtn" onclick="triggerManualRefresh()" title="Instant Live Quote Refresh" style="padding:0 18px;font-size:12px;font-weight:700">
-            <span id="main-refresh-icon">🔄</span> REFRESH
+            <span id="main-refresh-icon" aria-hidden="true">↻</span> REFRESH
           </button>
         </div>
         <div
-          style="text-align:center;font-family:var(--mono);font-size:9px;color:var(--text-muted);margin-top:10px;letter-spacing:1px">
-          ⚠️ DISCLAIMER: Formula-based levels from public market data | Not SEBI-registered investment advice | Trade at your own
+          style="text-align:center;font-family:var(--mono);font-size:11px;color:var(--text-muted);margin-top:10px;letter-spacing:1px">
+          DISCLAIMER: Formula-based levels from public market data | Not SEBI-registered investment advice | Trade at your own
           risk
         </div>
       </div>
@@ -366,10 +399,47 @@ How the outlook is built (no AI, no randomness):
     </div>
   </div>
 
-  <div class="toolkit-grid">
+  <div class="ipo-wrap">
+    <div class="panel ipo-panel" id="ipo-panel">
+      <div class="panel-header">
+        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>IPO DASHBOARD — GMP, OPEN, UPCOMING &amp; LISTINGS</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="tag" id="ipo-status-tag">LOADING</span>
+          <button class="ipo-refresh" onclick="loadIpoData(true)" title="Refresh IPO data" aria-label="Refresh IPO data">↻</button>
+        </div>
+      </div>
+      <div class="ipo-stats">
+        <div class="ipo-stat"><div class="ipo-stat-label">Open now</div><div class="ipo-stat-val" id="ipo-stat-open">—</div><div class="ipo-stat-sub" id="ipo-stat-open-sub">&nbsp;</div></div>
+        <div class="ipo-stat"><div class="ipo-stat-label">Upcoming</div><div class="ipo-stat-val" id="ipo-stat-up">—</div><div class="ipo-stat-sub" id="ipo-stat-up-sub">&nbsp;</div></div>
+        <div class="ipo-stat"><div class="ipo-stat-label">Top GMP (open)</div><div class="ipo-stat-val" id="ipo-stat-top">—</div><div class="ipo-stat-sub" id="ipo-stat-top-sub">&nbsp;</div></div>
+        <div class="ipo-stat"><div class="ipo-stat-label">Listed in gain / loss</div><div class="ipo-stat-val" id="ipo-stat-gl">—</div><div class="ipo-stat-sub" id="ipo-stat-gl-sub">&nbsp;</div></div>
+        <div class="ipo-stat"><div class="ipo-stat-label">Avg listing gain (recent)</div><div class="ipo-stat-val" id="ipo-stat-avg">—</div><div class="ipo-stat-sub" id="ipo-stat-avg-sub">&nbsp;</div></div>
+      </div>
+      <div class="ipo-toolbar">
+        <div class="ipo-tabs" role="tablist">
+          <button class="ipo-tab active" data-ipo-tab="open" onclick="setIpoTab('open')">Open / Live GMP<span class="count" id="ipo-count-open"></span></button>
+          <button class="ipo-tab" data-ipo-tab="upcoming" onclick="setIpoTab('upcoming')">Upcoming<span class="count" id="ipo-count-upcoming"></span></button>
+          <button class="ipo-tab" data-ipo-tab="closed" onclick="setIpoTab('closed')">Closed · Awaiting listing<span class="count" id="ipo-count-closed"></span></button>
+          <button class="ipo-tab" data-ipo-tab="listed" onclick="setIpoTab('listed')">Latest listings<span class="count" id="ipo-count-listed"></span></button>
+        </div>
+        <div class="ipo-seg" id="ipo-seg">
+          <button data-seg="all" class="active" onclick="setIpoSegment('all')">ALL</button>
+          <button data-seg="Mainboard" onclick="setIpoSegment('Mainboard')">MAINBOARD</button>
+          <button data-seg="SME" onclick="setIpoSegment('SME')">SME</button>
+        </div>
+      </div>
+      <div class="ipo-table-wrap" id="ipo-body"><div class="ipo-empty">Loading IPO data…</div></div>
+      <div class="ipo-foot">
+        <span>GMP is an unofficial grey-market indicator, not a guarantee of listing price. Not investment advice.</span>
+        <span id="ipo-source">Source: <a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="toolkit-grid" id="tools">
     <!-- SIP Calculator -->
     <div class="tk-card">
-      <div class="tk-title" role="heading" aria-level="2">🧮 SIP WEALTH CALCULATOR</div>
+      <div class="tk-title" role="heading" aria-level="2">SIP WEALTH CALCULATOR</div>
       
       <div class="sip-group">
         <div class="sip-label">
@@ -396,9 +466,9 @@ How the outlook is built (no AI, no randomness):
       </div>
 
       <div class="sip-result">
-        <div style="font-size:10px;color:var(--text-muted);font-family:var(--mono)">ESTIMATED FUTURE WEALTH</div>
+        <div style="font-size:12px;color:var(--text-muted);font-family:var(--mono)">ESTIMATED FUTURE WEALTH</div>
         <div class="sip-result-val" id="sip-total">₹11,61,695</div>
-        <div style="font-size:11px;color:var(--text-dim);font-family:var(--mono)">
+        <div style="font-size:13px;color:var(--text-dim);font-family:var(--mono)">
           Invested: <span id="sip-invested" style="color:var(--text)">₹6,00,000</span> | 
           Est. Returns: <span id="sip-gains" style="color:var(--green)">₹5,61,695</span>
         </div>
@@ -407,7 +477,7 @@ How the outlook is built (no AI, no randomness):
 
     <!-- Portfolio Tracker -->
     <div class="tk-card">
-      <div class="tk-title" role="heading" aria-level="2">💼 PORTFOLIO TRACKER</div>
+      <div class="tk-title" role="heading" aria-level="2">PORTFOLIO TRACKER</div>
       
       <div class="pf-input-row">
         <input type="text" id="pf-sym" aria-label="Stock symbol" class="pf-input pf-sym" placeholder="Symbol (e.g. RELIANCE)" autocomplete="off" onkeydown="if(event.key==='Enter')document.getElementById('pf-qty').focus()">
@@ -434,7 +504,7 @@ How the outlook is built (no AI, no randomness):
         </table>
       </div>
 
-      <button class="pf-analyze-btn" onclick="analyzePortfolio()">✨ AI ANALYZE PORTFOLIO</button>
+      <button class="pf-analyze-btn" onclick="analyzePortfolio()">AI ANALYZE PORTFOLIO</button>
     </div>
   </div>
 
@@ -443,13 +513,13 @@ How the outlook is built (no AI, no randomness):
     <div class="panel-header">
       <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--green)"></span>LIVE CHART</div>
       <div style="display:flex;gap:10px;align-items:center">
-        <select id="chart-symbol" aria-label="Chart symbol" onchange="initTVChart(this.value)" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-family:var(--mono);font-size:10px;letter-spacing:1px;cursor:pointer;outline:none;max-height:300px">
-          <optgroup label="📊 INDIAN INDEX">
+        <select id="chart-symbol" aria-label="Chart symbol" onchange="initTVChart(this.value)" style="background:var(--surface2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:5px 10px;font-family:var(--mono);font-size:12px;letter-spacing:1px;cursor:pointer;outline:none;max-height:300px">
+          <optgroup label="INDIAN INDEX">
             <option value="BSE:SENSEX">SENSEX (BSE)</option>
             <option value="NSE:NIFTY">NIFTY 50 (NSE)</option>
             <option value="NSE:BANKNIFTY">BANK NIFTY (NSE)</option>
           </optgroup>
-          <optgroup label="🌍 GLOBAL INDICES">
+          <optgroup label="GLOBAL INDICES">
             <option value="FOREXCOM:NSXUSD">US · NASDAQ 100</option>
             <option value="FOREXCOM:SPXUSD">US · S&P 500</option>
             <option value="FOREXCOM:DJI">US · DOW JONES</option>
@@ -457,14 +527,14 @@ How the outlook is built (no AI, no randomness):
             <option value="FOREXCOM:UKXGBP">UK · FTSE 100</option>
             <option value="FOREXCOM:GRXEUR">DE · DAX (GERMANY)</option>
           </optgroup>
-          <optgroup label="🛢️ GLOBAL COMMODITIES">
-            <option value="OANDA:XAUUSD">🌟 GOLD (Spot)</option>
-            <option value="OANDA:XAGUSD">🥈 SILVER (Spot)</option>
-            <option value="TVC:USOIL">🛢️ CRUDE OIL (WTI)</option>
-            <option value="CAPITALCOM:NATURALGAS">🔥 NATURAL GAS</option>
-            <option value="TVC:COPPER">🥉 COPPER</option>
+          <optgroup label="GLOBAL COMMODITIES">
+            <option value="OANDA:XAUUSD">GOLD (Spot)</option>
+            <option value="OANDA:XAGUSD">SILVER (Spot)</option>
+            <option value="TVC:USOIL">CRUDE OIL (WTI)</option>
+            <option value="CAPITALCOM:NATURALGAS">NATURAL GAS</option>
+            <option value="TVC:COPPER">COPPER</option>
           </optgroup>
-          <optgroup label="🏦 BANKS">
+          <optgroup label="BANKS">
             <option value="BSE:HDFCBANK">HDFC BANK</option>
             <option value="BSE:ICICIBANK">ICICI BANK</option>
             <option value="BSE:SBIN">SBI</option>
@@ -476,7 +546,7 @@ How the outlook is built (no AI, no randomness):
             <option value="BSE:PNB">PNB</option>
             <option value="BSE:BANKBARODA">BANK OF BARODA</option>
           </optgroup>
-          <optgroup label="💻 IT">
+          <optgroup label="IT">
             <option value="BSE:TCS">TCS</option>
             <option value="BSE:INFY">INFOSYS</option>
             <option value="BSE:WIPRO">WIPRO</option>
@@ -484,7 +554,7 @@ How the outlook is built (no AI, no randomness):
             <option value="BSE:TECHM">TECH MAHINDRA</option>
             <option value="BSE:LTIM">LTIMindtree</option>
           </optgroup>
-          <optgroup label="🚗 AUTO">
+          <optgroup label="AUTO">
             <option value="BSE:TATAMOTORS">TATA MOTORS</option>
             <option value="BSE:MARUTI">MARUTI SUZUKI</option>
             <option value="BSE:M_M">M&amp;M</option>
@@ -492,7 +562,7 @@ How the outlook is built (no AI, no randomness):
             <option value="BSE:EICHERMOT">EICHER MOTORS</option>
             <option value="BSE:HEROMOTOCO">HERO MOTO</option>
           </optgroup>
-          <optgroup label="🏢 CONGLOMERATE">
+          <optgroup label="CONGLOMERATE">
             <option value="BSE:RELIANCE">RELIANCE</option>
             <option value="BSE:LT">L&amp;T</option>
             <option value="BSE:ADANIENT">ADANI ENT</option>
@@ -502,14 +572,14 @@ How the outlook is built (no AI, no randomness):
             <option value="BSE:BAJAJFINSV">BAJAJ FINSV</option>
             <option value="BSE:IRCTC">IRCTC</option>
           </optgroup>
-          <optgroup label="💊 PHARMA">
+          <optgroup label="PHARMA">
             <option value="BSE:SUNPHARMA">SUN PHARMA</option>
             <option value="BSE:DRREDDY">DR REDDY'S</option>
             <option value="BSE:CIPLA">CIPLA</option>
             <option value="BSE:DIVISLAB">DIVI'S LAB</option>
             <option value="BSE:APOLLOHOSP">APOLLO HOSP</option>
           </optgroup>
-          <optgroup label="🍃 FMCG & CONSUMER">
+          <optgroup label="FMCG & CONSUMER">
             <option value="BSE:ITC">ITC</option>
             <option value="BSE:HINDUNILVR">HUL</option>
             <option value="BSE:NESTLEIND">NESTLE</option>
@@ -518,7 +588,7 @@ How the outlook is built (no AI, no randomness):
             <option value="BSE:ASIANPAINT">ASIAN PAINTS</option>
             <option value="BSE:TRENT">TRENT</option>
           </optgroup>
-          <optgroup label="⚡ ENERGY & METALS">
+          <optgroup label="ENERGY & METALS">
             <option value="BSE:NTPC">NTPC</option>
             <option value="BSE:ONGC">ONGC</option>
             <option value="BSE:POWERGRID">POWER GRID</option>
@@ -528,7 +598,7 @@ How the outlook is built (no AI, no randomness):
             <option value="BSE:ULTRACEMCO">ULTRATECH</option>
             <option value="BSE:GRASIM">GRASIM</option>
           </optgroup>
-          <optgroup label="🚀 NEW AGE TECH">
+          <optgroup label="NEW AGE TECH">
             <option value="BSE:ZOMATO">ZOMATO</option>
             <option value="BSE:PAYTM">PAYTM</option>
           </optgroup>
@@ -540,41 +610,6 @@ How the outlook is built (no AI, no randomness):
   </div>
 
   <!-- IPO Dashboard -->
-  <div class="ipo-wrap">
-    <div class="panel ipo-panel" id="ipo-panel">
-      <div class="panel-header">
-        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>IPO DASHBOARD — GMP, OPEN, UPCOMING &amp; LISTINGS</div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <span class="tag" id="ipo-status-tag">LOADING</span>
-          <button class="ipo-refresh" onclick="loadIpoData(true)" title="Refresh IPO data">🔄</button>
-        </div>
-      </div>
-      <div class="ipo-stats">
-        <div class="ipo-stat"><div class="ipo-stat-label">Open now</div><div class="ipo-stat-val" id="ipo-stat-open">—</div><div class="ipo-stat-sub" id="ipo-stat-open-sub">&nbsp;</div></div>
-        <div class="ipo-stat"><div class="ipo-stat-label">Upcoming</div><div class="ipo-stat-val" id="ipo-stat-up">—</div><div class="ipo-stat-sub" id="ipo-stat-up-sub">&nbsp;</div></div>
-        <div class="ipo-stat"><div class="ipo-stat-label">Top GMP (open)</div><div class="ipo-stat-val" id="ipo-stat-top">—</div><div class="ipo-stat-sub" id="ipo-stat-top-sub">&nbsp;</div></div>
-        <div class="ipo-stat"><div class="ipo-stat-label">Avg listing gain (recent)</div><div class="ipo-stat-val" id="ipo-stat-avg">—</div><div class="ipo-stat-sub" id="ipo-stat-avg-sub">&nbsp;</div></div>
-      </div>
-      <div class="ipo-toolbar">
-        <div class="ipo-tabs" role="tablist">
-          <button class="ipo-tab active" data-ipo-tab="open" onclick="setIpoTab('open')">🟢 Open / Live GMP<span class="count" id="ipo-count-open"></span></button>
-          <button class="ipo-tab" data-ipo-tab="upcoming" onclick="setIpoTab('upcoming')">📅 Upcoming<span class="count" id="ipo-count-upcoming"></span></button>
-          <button class="ipo-tab" data-ipo-tab="closed" onclick="setIpoTab('closed')">⏳ Closed · Awaiting Listing<span class="count" id="ipo-count-closed"></span></button>
-          <button class="ipo-tab" data-ipo-tab="listed" onclick="setIpoTab('listed')">🔔 Latest Listings<span class="count" id="ipo-count-listed"></span></button>
-        </div>
-        <div class="ipo-seg" id="ipo-seg">
-          <button data-seg="all" class="active" onclick="setIpoSegment('all')">ALL</button>
-          <button data-seg="Mainboard" onclick="setIpoSegment('Mainboard')">MAINBOARD</button>
-          <button data-seg="SME" onclick="setIpoSegment('SME')">SME</button>
-        </div>
-      </div>
-      <div class="ipo-table-wrap" id="ipo-body"><div class="ipo-empty">Loading IPO data…</div></div>
-      <div class="ipo-foot">
-        <span>⚠️ GMP is an unofficial grey-market indicator, not a guarantee of listing price. Not investment advice.</span>
-        <span id="ipo-source">Source: <a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a></span>
-      </div>
-    </div>
-  </div>
 
   <!-- AI Chatbot Widget -->
   <button class="chat-fab" id="chat-fab" onclick="toggleChat()">🤖</button>

@@ -13,6 +13,7 @@ export const NSE_TO_SYMBOL = {
   'INDIA VIX': '^INDIAVIX',
   // NSE-only (not requested from Yahoo): the symbol is just a stable key for the page
   'NIFTY NEXT 50': 'NSE:NEXT50',
+  'NIFTY 500': 'NSE:N500',
   'NIFTY MIDCAP 100': 'NSE:MIDCAP100',
   'NIFTY SMALLCAP 100': 'NSE:SMLCAP100',
   'NIFTY PSU BANK': 'NSE:PSUBANK',
@@ -49,7 +50,14 @@ export function nseToSpark(data) {
           regularMarketChange: x.variation,
           regularMarketChangePercent: x.percentChange,
           chartPreviousClose: x.previousClose,
-          regularMarketTime: time
+          regularMarketTime: time,
+          regularMarketDayHigh: x.high,
+          regularMarketDayLow: x.low,
+          fiftyTwoWeekHigh: x.yearHigh,
+          fiftyTwoWeekLow: x.yearLow,
+          advances: Number(x.advances),
+          declines: Number(x.declines),
+          unchanged: Number(x.unchanged)
         }
       }]
     }));

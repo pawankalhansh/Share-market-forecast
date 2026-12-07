@@ -1,4 +1,4 @@
-const CACHE_NAME = 'market-forecast-v11';
+const CACHE_NAME = 'market-forecast-v12';
 const urlsToCache = [
   './',
   './index.html',
