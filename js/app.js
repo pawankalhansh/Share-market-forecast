@@ -235,7 +235,8 @@ function freshnessNote(q) {
 }
 
 let lastKnownSensexPrice = null;
-const latestQuotes = {}; // sym → parsed quote (latest seen), for the snapshot and the indices table
+const latestQuotes = {};
+let lastForecastData = null; // last full analysis, shared with the chat as context // sym → parsed quote (latest seen), for the snapshot and the indices table
 let sensexCandleToday = null; // today's ^BSESN daily close from history, to flag a disagreeing live quote
 let lastKnownNiftyPrice = null;
 let autoRefreshTimer = null;
@@ -626,6 +627,7 @@ function fillCard(prefix, a, opts = {}) {
 }
 
 function populateForecast(data) {
+  lastForecastData = data;
   const n = data.nifty, s = data.sensex;
   // Sensex & Nifty cards use short ids (s-up, n-up, ...)
   fillCard('s', s, { currentId: 'sensex-current', tagId: 'sensex-tag', chartId: 's-chart' });
@@ -1325,9 +1327,10 @@ async function sendChat() {
     const currentLang = document.getElementById('lang-toggle')?.value || 'en';
     const data = await apiJSON('/api/chat', {
       method: 'POST',
-      body: JSON.stringify({ 
-        messages: chatHistory.slice(-12),
-        lang: currentLang
+      body: JSON.stringify({
+        messages: chatHistory.slice(-8),
+        lang: currentLang,
+        context: buildChatContext()
       })
     });
 
@@ -1335,13 +1338,13 @@ async function sendChat() {
 
     let reply = data.reply || 'Sorry, I could not generate an answer. Please try again.';
     chatHistory.push({ role: 'assistant', content: reply });
-    reply = escapeHTML(reply).replace(/\*\*(.*?)\*\*/g, '<b>$1</b>').replace(/\*(.*?)\*/g, '<i>$1</i>').replace(/\n/g, '<br>');
+    reply = renderChatMarkdown(reply);
 
     msgs.innerHTML += `<div class="chat-msg bot">${reply}</div>`;
   } catch (e) {
     document.getElementById(typingId)?.remove();
     chatHistory.pop();
-    msgs.innerHTML += `<div class="chat-msg bot" style="color:var(--red)">Error: ${e.message}</div>`;
+    msgs.innerHTML += `<div class="chat-msg bot chat-error">${escapeHTML(e.message)}</div>`;
   }
   msgs.scrollTop = msgs.scrollHeight;
 }
@@ -1784,32 +1787,166 @@ async function loadPortfolio(silent = false) {
   }
 }
 
-function analyzePortfolio() {
-  if (portfolio.length === 0) {
-    alert("Please add some stocks to your portfolio first!");
+// Safe Markdown subset for chat replies: escape first, then headings, lists, bold/italic, paragraphs
+function renderChatMarkdown(text) {
+  const inline = t => t.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+)\*/g, '$1<i>$2</i>').replace(/`([^`]+)`/g, '<code>$1</code>');
+  const lines = escapeHTML(String(text)).split(/\r?\n/);
+  let html = '', list = null;
+  const close = () => { if (list) { html += `</${list}>`; list = null; } };
+  lines.forEach(raw => {
+    const line = raw.trim();
+    let m;
+    if (!line) { close(); return; }
+    if ((m = /^#{1,6}\s+(.*)$/.exec(line))) { close(); html += `<div class="cm-h">${inline(m[1])}</div>`; return; }
+    if ((m = /^[-*•]\s+(.*)$/.exec(line))) { if (list !== 'ul') { close(); html += '<ul>'; list = 'ul'; } html += `<li>${inline(m[1])}</li>`; return; }
+    if ((m = /^\d+[.)]\s+(.*)$/.exec(line))) { if (list !== 'ol') { close(); html += '<ol>'; list = 'ol'; } html += `<li>${inline(m[1])}</li>`; return; }
+    close();
+    html += `<p>${inline(line)}</p>`;
+  });
+  close();
+  return html;
+}
+
+// What the page currently shows, so the chat answers with the same numbers (sent as data, not instructions)
+function buildChatContext() {
+  const r = (n, d = 2) => n == null || isNaN(n) ? null : Math.round(n * 10 ** d) / 10 ** d;
+  const ctx = {
+    asOfIST: new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }),
+    marketStatus: document.getElementById('mkt-status')?.textContent.trim() || null
+  };
+  ctx.prices = {};
+  SNAPSHOT.forEach(c => {
+    const q = latestQuotes[c.sym];
+    if (q) ctx.prices[c.name] = { price: r(q.price), changePct: r(q.pct), dayLow: r(q.low), dayHigh: r(q.high), source: q.source, unverified: !!q.conflict || undefined };
+  });
+  const b = latestQuotes['NSE:N500'];
+  if (b && b.adv != null) ctx.nifty500Breadth = { advancing: b.adv, declining: b.dec, unchanged: b.unch };
+  const idx = globalsList.filter(g => g.country === 'SECTOR' && latestQuotes[g.sym]).map(g => [g.name, r(latestQuotes[g.sym].pct)]);
+  if (idx.length) ctx.indicesChangePct = Object.fromEntries(idx);
+  const lv = a => a && {
+    current: r(a.current), dayPct: r(a.dayPct), bias: a.bias, bullSignals: a.bull, bearSignals: a.bear,
+    rsi14: r(a.rsi, 1), atr14: r(a.atr), rangeLow: r(a.downside, 0), rangeHigh: r(a.upside, 0),
+    pivot: r(a.pivots.p, 0), r1: r(a.pivots.r1, 0), r2: r(a.pivots.r2, 0), s1: r(a.pivots.s1, 0), s2: r(a.pivots.s2, 0),
+    sma20: r(a.sma20, 0), sma50: r(a.sma50, 0), rangeHeldPct60d: a.hitRate?.pct, levelsFor: a.levelsFor === 'today' ? 'today' : 'next session', basedOnCandle: a.basedOn
+  };
+  const d = lastForecastData;
+  if (d) {
+    ctx.levels = { 'NIFTY 50': lv(d.nifty), SENSEX: lv(d.sensex), GOLD: lv(d.gold), 'CRUDE OIL': lv(d.crude), 'USD/INR': lv(d.usdinr) };
+    ctx.sentimentScore = d.sentiment_score;
+    ctx.headlines = (d.news || []).slice(0, 8).map(n => `${n.publisher}: ${n.title}`);
+  }
+  if (ipoState.data) {
+    const g = ipoGroups(ipoState.data);
+    ctx.ipoOpen = g.open.slice(0, 10).map(i => ({ name: i.name, segment: i.segment, price: i.priceHigh, gmp: i.gmp, gmpPct: i.gmpPct, closes: i.closeDate, subscribedX: i.subscription }));
+    ctx.ipoRecentListings = g.listed.slice(0, 8).map(l => ({ name: l.name, listed: l.listDate, issuePrice: l.issuePrice, gmpPct: l.gmpPct, listingGainPct: l.gainPct }));
+  }
+  if (portfolioSummary) ctx.portfolioSummary = portfolioSummary;
+  return ctx;
+}
+
+// ═══════════════════════════════════════════
+// PORTFOLIO SUMMARY — calculated in the browser; no recommendations
+// ═══════════════════════════════════════════
+let portfolioSummary = null;
+const sectorCache = JSON.parse(localStorage.getItem('mo-sector-cache') || '{}');
+
+async function sectorOf(sym) {
+  if (sectorCache[sym] !== undefined) return sectorCache[sym];
+  try {
+    const res = await apiJSON(`/api/search?q=${encodeURIComponent(sym)}`);
+    const q = (res.quotes || []).find(x => x.symbol === sym) || (res.quotes || [])[0];
+    sectorCache[sym] = q?.sectorDisp || q?.sector || (q?.quoteType === 'ETF' ? 'ETF' : null);
+  } catch { return null; }
+  localStorage.setItem('mo-sector-cache', JSON.stringify(sectorCache));
+  return sectorCache[sym];
+}
+
+async function analyzePortfolio() {
+  const box = document.getElementById('pf-summary');
+  if (!portfolio.length) {
+    box.innerHTML = '<div class="pf-note">Add at least one holding to see a summary.</div>';
     return;
   }
-  const pStr = portfolio.map(p => `${p.qty} shares of ${p.symbol} @ ₹${p.price}`).join(', ');
-  usePrompt(`Please analyze my stock portfolio: ${pStr}. Is it diversified? What is the risk level? What can I improve?`);
+  box.innerHTML = '<div class="pf-note">Calculating…</div>';
+  let ltp = {};
+  try {
+    const syms = [...new Set(portfolio.map(p => p.symbol))];
+    const qd = await apiJSON('/api/quotes?symbols=' + encodeURIComponent(syms.join(',')));
+    (qd.result || []).forEach(q => { const x = parseSparkItem(q); if (x && x.price) ltp[x.sym || q.symbol] = x.price; });
+  } catch { /* fall back to buy prices */ }
+
+  // merge duplicate symbols
+  const bySym = {};
+  portfolio.forEach(p => {
+    const h = bySym[p.symbol] || (bySym[p.symbol] = { symbol: p.symbol, qty: 0, cost: 0 });
+    h.qty += p.qty; h.cost += p.qty * p.price;
+  });
+  const rows = Object.values(bySym).map(h => {
+    const price = ltp[h.symbol];
+    const value = h.qty * (price || h.cost / h.qty);
+    return { ...h, live: !!price, value, pnl: value - h.cost, pnlPct: h.cost ? ((value - h.cost) / h.cost) * 100 : 0 };
+  });
+  const sectors = await Promise.all(rows.map(x => sectorOf(x.symbol)));
+  rows.forEach((x, i) => { x.sector = sectors[i] || 'Unknown'; });
+
+  const total = rows.reduce((a, x) => a + x.value, 0);
+  const cost = rows.reduce((a, x) => a + x.cost, 0);
+  rows.forEach(x => { x.weight = total ? (x.value / total) * 100 : 0; });
+  rows.sort((a, b) => b.weight - a.weight);
+  const secW = {};
+  rows.forEach(x => { secW[x.sector] = (secW[x.sector] || 0) + x.weight; });
+  const secList = Object.entries(secW).sort((a, b) => b[1] - a[1]);
+  const top = rows[0];
+  const top3 = rows.slice(0, 3).reduce((a, x) => a + x.weight, 0);
+
+  const facts = [];
+  if (top.weight >= 40) facts.push(`One holding (${top.symbol}) is ${top.weight.toFixed(0)}% of the portfolio.`);
+  if (secList[0] && secList[0][1] >= 50 && secList[0][0] !== 'Unknown') facts.push(`${secList[0][0]} is ${secList[0][1].toFixed(0)}% of the portfolio.`);
+  if (rows.length < 5) facts.push(`The portfolio has ${rows.length} stock${rows.length > 1 ? 's' : ''}.`);
+  if (rows.some(x => !x.live)) facts.push('Some prices could not be loaded; their buy price is used.');
+
+  portfolioSummary = {
+    holdings: rows.length, investedINR: Math.round(cost), valueINR: Math.round(total), pnlPct: cost ? +(((total - cost) / cost) * 100).toFixed(2) : 0,
+    largestHolding: { symbol: top.symbol, weightPct: +top.weight.toFixed(1) }, top3WeightPct: +top3.toFixed(1),
+    sectorWeightsPct: Object.fromEntries(secList.map(([k, v]) => [k, +v.toFixed(1)]))
+  };
+
+  const inr = n => '₹' + Math.round(n).toLocaleString('en-IN');
+  const pnl = total - cost;
+  box.innerHTML = `
+    <div class="pf-sum-grid">
+      <div><span>Invested</span><b>${inr(cost)}</b></div>
+      <div><span>Current value</span><b>${inr(total)}</b></div>
+      <div><span>P&amp;L</span><b class="${pnl >= 0 ? 'val-up' : 'val-dn'}">${pnl >= 0 ? '+' : '−'}${inr(Math.abs(pnl))} (${portfolioSummary.pnlPct >= 0 ? '+' : ''}${portfolioSummary.pnlPct}%)</b></div>
+      <div><span>Largest / top 3</span><b>${top.weight.toFixed(0)}% / ${top3.toFixed(0)}%</b></div>
+    </div>
+    <div class="pf-sum-label">Weight by stock</div>
+    ${rows.map(x => `<div class="pf-bar"><span class="pf-bar-name">${escapeHTML(x.symbol.replace(/\.(NS|BO)$/, ''))}</span><span class="pf-bar-track"><span style="width:${x.weight.toFixed(1)}%"></span></span><span class="pf-bar-val">${x.weight.toFixed(1)}%</span></div>`).join('')}
+    <div class="pf-sum-label">Weight by sector</div>
+    ${secList.map(([k, v]) => `<div class="pf-bar"><span class="pf-bar-name">${escapeHTML(k)}</span><span class="pf-bar-track"><span style="width:${v.toFixed(1)}%"></span></span><span class="pf-bar-val">${v.toFixed(1)}%</span></div>`).join('')}
+    ${facts.length ? `<div class="pf-facts">${facts.map(f => `<div>• ${escapeHTML(f)}</div>`).join('')}</div>` : ''}
+    <button class="pf-explain-btn" onclick="explainPortfolio()">Ask the assistant what these numbers mean</button>
+    <div class="pf-note">Calculated in your browser from your entries. Educational only, not investment advice.</div>`;
+}
+
+function explainPortfolio() {
   const w = document.getElementById('chat-window');
-  if (!w.classList.contains('show')) {
-    toggleChat();
-  }
+  if (!w.classList.contains('show')) toggleChat();
+  usePrompt('Explain what my portfolio summary numbers mean (weights, concentration, sector mix) in general terms.');
 }
 
 function generateChatChips() {
   const tips = [
-    { icon: '📈', text: 'Nifty Outlook?' },
-    { icon: '🏦', text: 'Bank Nifty levels' },
-    { icon: '📊', text: 'Explain RSI' },
-    { icon: '💻', text: 'Best IT stocks?' },
-    { icon: '⚡', text: 'Options trading basics' },
-    { icon: '💡', text: 'What is MACD?' },
-    { icon: '🚀', text: 'Top Breakout stocks' },
-    { icon: '💰', text: 'Long term investing' },
-    { icon: '🔥', text: 'Top gainers today' },
-    { icon: '🛡️', text: 'Safe defensive stocks' },
-    { icon: '📉', text: 'Why is market falling?' }
+    'What do the Nifty R1 and S1 levels mean?',
+    'Explain RSI',
+    'What is ATR and how is the range calculated?',
+    'What is IPO GMP?',
+    'How do IPO lot sizes work?',
+    'Explain market breadth',
+    'What does India VIX measure?',
+    'Why are global markets affecting Nifty today?',
+    'What is a moving average crossover?',
+    'Explain the sentiment score'
   ];
 
   const shuffled = tips.sort(() => 0.5 - Math.random());
@@ -1817,8 +1954,8 @@ function generateChatChips() {
 
   const container = document.getElementById('chat-prompt-chips');
   if (container) {
-    container.innerHTML = selected.map(chip => 
-      `<button class="chat-chip" onclick="usePrompt('` + chip.text + `')">` + chip.icon + ` ` + chip.text + `</button>`
+    container.innerHTML = selected.map(text =>
+      `<button class="chat-chip" data-q="${escapeHTML(text)}" onclick="usePrompt(this.dataset.q)">${escapeHTML(text)}</button>`
     ).join('');
   }
 }

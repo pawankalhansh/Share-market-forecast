@@ -4,3 +4,13 @@ compatibility_date = "2026-05-18"
 
 [vars]
 APP_NAME = "Market Oracle"
+ALLOWED_ORIGINS = "https://pawankalhansh.github.io,http://127.0.0.1:4173,http://localhost:4173"
+
+# Chat: at most 6 messages per minute per IP (plus an hourly cap in worker.js)
+[[ratelimits]]
+name = "CHAT_LIMITER"
+namespace_id = "1001"
+
+  [ratelimits.simple]
+  limit = 6
+  period = 60

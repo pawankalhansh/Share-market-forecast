@@ -504,7 +504,8 @@ How the outlook is built (no AI, no randomness):
         </table>
       </div>
 
-      <button class="pf-analyze-btn" onclick="analyzePortfolio()">AI ANALYZE PORTFOLIO</button>
+      <button class="pf-analyze-btn" onclick="analyzePortfolio()">PORTFOLIO SUMMARY</button>
+      <div id="pf-summary" class="pf-summary"></div>
     </div>
   </div>
 
@@ -612,20 +613,20 @@ How the outlook is built (no AI, no randomness):
   <!-- IPO Dashboard -->
 
   <!-- AI Chatbot Widget -->
-  <button class="chat-fab" id="chat-fab" onclick="toggleChat()">🤖</button>
+  <button class="chat-fab" id="chat-fab" onclick="toggleChat()" aria-label="Open market assistant">🤖</button>
   <div class="chat-window" id="chat-window">
     <div class="chat-header">
-      <span class="chat-header-title">🤖 SHARE MARKET FORECAST AI</span>
+      <span class="chat-header-title">MARKET ASSISTANT</span>
       <button class="chat-close" onclick="toggleChat()">✕</button>
     </div>
     <div class="chat-messages" id="chat-messages">
-      <div class="chat-msg bot">Hello! 🙏 I'm Share Market Forecast AI. Ask me about stocks, indicators, or market analysis! Example: "Explain RSI" or "What's the Nifty outlook?"</div>
+      <div class="chat-msg bot"><p>Namaste! I can explain the numbers on this page: levels, indicators, IPO GMP and market terms.</p><p class="chat-fine">Educational only. I don't give buy/sell calls or price targets. Answers are AI-generated and can be wrong.</p></div>
     </div>
     <div class="chat-chips" id="chat-prompt-chips">
       <!-- Generated dynamically by JS -->
     </div>
     <div class="chat-input-wrap">
-      <input class="chat-input" id="chat-input" aria-label="Chat message" placeholder="Ask about stocks..."
+      <input class="chat-input" id="chat-input" aria-label="Chat message" placeholder="Ask about levels, indicators, IPOs…" maxlength="800"
         onkeydown="if(event.key==='Enter')sendChat()">
       <button class="chat-send" onclick="sendChat()">➤</button>
     </div>

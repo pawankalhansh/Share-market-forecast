@@ -14,7 +14,7 @@ Cloudflare Worker API for Share Market Forecast. Deployed as `market-oracle-api`
 | `GET /api/news?q=nifty` | Market headlines (Yahoo search) — title, publisher, link, time |
 | `GET /api/ipo` | IPO dashboard data: `gmp`, `upcoming`, `listings`. Parsed from investorgain (GMP/open/upcoming/closed) and IPOWatch (listings, fallback) with `../ipo-parser.js`; cached 10 min (`?fresh=1` bypasses) |
 | `GET /api/search?q=reliance` | Symbol search |
-| `POST /api/chat` | Gemini chatbot (needs `GEMINI_API_KEY`) |
+| `POST /api/chat` | Gemini assistant (needs `GEMINI_API_KEY`). Only accepts requests from `ALLOWED_ORIGINS`; 6 messages/min (rate-limit binding) and 30/hour per IP; questions up to 800 characters. The page sends what it currently shows (prices, levels, IPO GMP, headlines) as context, and the system prompt forbids buy/sell calls, price targets and invented numbers. |
 
 ## Deploy
 
