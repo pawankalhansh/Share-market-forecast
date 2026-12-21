@@ -920,6 +920,17 @@ function renderIndices() {
 // ═══════════════════════════════════════════
 // SECTION NAV (sticky on desktop, bottom bar on phones) + mobile search
 // ═══════════════════════════════════════════
+// Logo click: back to the top of the page (the "home" view) without a reload.
+// Ctrl/Cmd/middle-click still open the site in a new tab via the link's href.
+function goHome(e) {
+  if (e && (e.ctrlKey || e.metaKey || e.shiftKey || e.button === 1)) return true;
+  document.querySelector('header')?.classList.remove('show-search');
+  document.getElementById('chat-window')?.classList.remove('show');
+  if (location.hash) history.replaceState(null, '', location.pathname + location.search);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  return false;
+}
+
 function toggleMobileSearch() {
   const h = document.querySelector('header');
   h.classList.toggle('show-search');
@@ -1486,6 +1497,13 @@ async function loadIpoData(fresh = false) {
       console.warn('IPO API failed, using direct fallback:', err.message);
       data = await fetchIpoDirect();
     }
+    // An older Worker build that cannot read the current source returns no live IPOs: try the direct route too
+    if (!data.viaProxy && !data.gmp.length) {
+      try {
+        const direct = await fetchIpoDirect();
+        if (direct.gmp.length) data = direct;
+      } catch (err) { console.warn('IPO direct fallback failed:', err.message); }
+    }
     ipoState.data = data;
     localStorage.setItem('ipo-cache', JSON.stringify(data));
     const partial = data.gmpMissing || (!data.gmp.length && !data.listings.length);
@@ -1537,6 +1555,9 @@ function ipoNameCell(item) {
     : `<span class="ipo-name">${name}</span>${badge}`;
 }
 
+// "10.2x" → 10.2; missing subscription sorts last
+function ipoSubX(i) { const m = String(i.subscription || '').match(/[\d.]+/); return m ? Number(m[0]) : -1; }
+
 function ipoGroups(data) {
   const ist = new Date(new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }));
   const afterBidClose = ist.getHours() >= 17;
@@ -1575,9 +1596,20 @@ function renderIpo() {
   document.getElementById('ipo-stat-up').textContent = groups.upcoming.length;
   const nextUp = groups.upcoming.find(u => u.dates && u.dates !== 'TBA');
   document.getElementById('ipo-stat-up-sub').textContent = nextUp ? `Next: ${nextUp.name}` : ' ';
-  const top = [...open].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9))[0];
-  document.getElementById('ipo-stat-top').innerHTML = top && top.gmpPct !== null ? ipoSigned(top.gmpPct, '%') : '—';
-  document.getElementById('ipo-stat-top-sub').textContent = top ? `${top.name} · GMP ${ipoRupee(top.gmp)}` : ' ';
+  const hasGmp = [...groups.open, ...groups.closed, ...groups.upcoming].some(g => g.gmp !== null && g.gmp !== undefined);
+  const topLabel = document.getElementById('ipo-stat-top-label');
+  if (hasGmp) {
+    const top = [...open].sort((a, b) => (b.gmpPct ?? -1e9) - (a.gmpPct ?? -1e9))[0];
+    if (topLabel) topLabel.textContent = 'Top GMP (open)';
+    document.getElementById('ipo-stat-top').innerHTML = top && top.gmpPct !== null ? ipoSigned(top.gmpPct, '%') : '—';
+    document.getElementById('ipo-stat-top-sub').textContent = top ? `${top.name} · GMP ${ipoRupee(top.gmp)}` : ' ';
+  } else {
+    // GMP is no longer published (SEBI advisories, Nov/Dec 2026): show the most subscribed open issue instead
+    const top = [...open].sort((a, b) => ipoSubX(b) - ipoSubX(a))[0];
+    if (topLabel) topLabel.textContent = 'Most subscribed (open)';
+    document.getElementById('ipo-stat-top').textContent = top && top.subscription ? top.subscription : '—';
+    document.getElementById('ipo-stat-top-sub').textContent = top ? `${top.name} · ${top.segment}` : ' ';
+  }
   const recent = groups.listed.filter(l => l.gainPct !== null);
   const avg = recent.length ? recent.reduce((s, l) => s + l.gainPct, 0) / recent.length : null;
   const gainN = recent.filter(l => l.gainPct > 0).length, lossN = recent.filter(l => l.gainPct < 0).length;
@@ -1587,11 +1619,15 @@ function renderIpo() {
   document.getElementById('ipo-stat-avg-sub').textContent = recent.length ? `Last ${recent.length} listings · ${recent.filter(l => l.gainPct > 0).length} positive` : ' ';
 
   const fetched = data.fetchedAt ? new Date(data.fetchedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
-  const srcLinks = { investorgain: '<a href="https://www.investorgain.com/report/live-ipo-gmp/331/" target="_blank" rel="noopener">investorgain</a>', ipowatch: '<a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a>' };
+  const srcLinks = { investorgain: '<a href="https://www.investorgain.com/report/ipo-gmp-live/331/" target="_blank" rel="noopener">investorgain</a>', ipowatch: '<a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a>' };
   const src = data.sources || { gmp: 'ipowatch', listings: 'ipowatch' };
-  const srcText = src.gmp === src.listings || !src.listings
-    ? `Source: ${srcLinks[src.gmp] || srcLinks.ipowatch}`
-    : `GMP: ${srcLinks[src.gmp]} · Listings: ${srcLinks[src.listings]}`;
+  const srcText = !src.gmp || !src.listings || src.gmp === src.listings
+    ? `Source: ${srcLinks[src.gmp || src.listings] || srcLinks.ipowatch}`
+    : `IPOs: ${srcLinks[src.gmp] || src.gmp} · Listings: ${srcLinks[src.listings] || src.listings}`;
+  const foot = document.getElementById('ipo-foot-note');
+  if (foot) foot.textContent = hasGmp
+    ? 'GMP is an unofficial grey-market indicator, not a guarantee of listing price. Not investment advice.'
+    : 'Grey market premium (GMP) is no longer published after SEBI\'s advisories (Nov–Dec 2026), so it is not shown. Not investment advice.';
   document.getElementById('ipo-source').innerHTML = `${srcText}${fetched ? ' · fetched ' + fetched : ''}${data.viaProxy ? ' · direct' : ''}`;
 
   const list = bySeg(groups[ipoState.tab] || []);
@@ -1613,8 +1649,9 @@ function renderIpo() {
     : `${ipoSigned(pl, '', '₹')}${pl < 0 ? ' <span class="ipo-neg" style="font-size:.85em">loss</span>' : ''}`;
 
   if (ipoState.tab === 'listed') {
-    const hasGmp = list.some(l => l.gmp !== undefined);
-    if (hasGmp) {
+    const listedGmp = list.some(l => l.gmp !== null && l.gmp !== undefined);
+    const hasLots = list.some(l => l.lot);
+    if (listedGmp) {
       head = '<th>Company</th><th>Listed</th><th class="num">Issue price</th><th class="num" title="Last grey market premium before listing">GMP (before listing)</th><th class="num" title="Issue price + GMP">Expected listing</th><th class="num">Actual listing</th><th class="num" title="Actual listing price − GMP-expected price">GMP vs actual</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num" title="Profit/loss on one lot if sold at the listing price">P/L at listing (1 lot)</th><th class="num" title="Latest price vs issue price, one lot">P/L now (1 lot)</th>';
       rows = list.map(l => {
         const gmpVs = l.gmpError === null ? '<span class="ipo-flat">—</span>'
@@ -1628,10 +1665,22 @@ function renderIpo() {
           `<td class="num">${gmpVs}</td><td class="num">${lotCell(l)}</td><td class="num">${ipoRupee(l.investment)}</td>` +
           `<td class="num">${plCell(l.plPerLot)}</td><td class="num" title="Current price ${l.ltp ?? '—'}">${l.nowPlPerLot !== null && l.nowPlPerLot !== undefined ? plCell(l.nowPlPerLot) : now}</td></tr>`;
       });
+    } else if (hasLots) {
+      head = '<th>Company</th><th>Listed</th><th class="num">Subscribed</th><th class="num">Issue price</th><th class="num">Listing price</th><th class="num">Listing gain</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num" title="Profit/loss on one lot if sold at the listing price">P/L at listing (1 lot)</th><th class="num">Price now</th><th class="num" title="Latest price vs issue price, one lot">P/L now (1 lot)</th>';
+      rows = list.map(l => `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${escapeHTML(l.subscription || '—')}</td>` +
+        `<td class="num">${ipoRupee(l.issuePrice, 2)}</td><td class="num">${ipoRupee(l.listPrice, 2)}</td><td class="num">${ipoSigned(l.gainPct, '%')}</td>` +
+        `<td class="num">${lotCell(l)}</td><td class="num">${ipoRupee(l.investment)}</td><td class="num">${plCell(l.plPerLot)}</td>` +
+        `<td class="num">${l.ltp !== null && l.ltp !== undefined ? `${ipoRupee(l.ltp, 2)} <span style="font-size:.85em">${ipoSigned(l.ltpPct, '%')}</span>` : '—'}</td>` +
+        `<td class="num">${plCell(l.nowPlPerLot)}</td></tr>`);
     } else {
       head = '<th>Company</th><th>Listing date</th><th class="num">Issue price</th><th class="num">Listing price</th><th class="num">Gain</th><th class="num">Gain %</th>';
       rows = list.map(l => `<tr><td>${ipoNameCell(l)}</td><td>${escapeHTML(l.listDate || '—')}</td><td class="num">${ipoRupee(l.issuePrice, 2)}</td><td class="num">${ipoRupee(l.listPrice, 2)}</td><td class="num">${ipoSigned(l.gain, '', '₹')}</td><td class="num">${ipoSigned(l.gainPct, '%')}</td></tr>`);
     }
+  } else if (!hasGmp) {
+    const rating = i => i.rating ? `<span title="investorgain rating ${i.rating}/5">${'🔥'.repeat(i.rating)}</span>` : '<span class="ipo-flat">—</span>';
+    const sorted = ipoState.tab === 'upcoming' ? list : [...list].sort((a, b) => ipoSubX(b) - ipoSubX(a));
+    head = '<th>Company</th><th>Dates</th><th>Price</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num">Issue size</th><th class="num">Subscribed</th><th>Rating</th><th>Allotment</th><th>Listing</th>';
+    rows = sorted.map(g => `<tr><td>${ipoNameCell(g)}</td><td>${escapeHTML(g.dates || 'TBA')}</td><td>${escapeHTML(g.priceBand || 'TBA')}</td><td class="num">${lotCell(g)}</td><td class="num">${ipoRupee(g.minInvest)}</td><td class="num">${escapeHTML(g.issueSize || '—')}</td><td class="num">${escapeHTML(g.subscription || '—')}</td><td>${rating(g)}</td><td>${escapeHTML(g.allotmentDate || '—')}</td><td>${escapeHTML(g.listingDate || '—')}</td></tr>`);
   } else if (ipoState.tab === 'upcoming') {
     head = '<th>Company</th><th>Dates</th><th>Price band</th><th class="num">1 lot</th><th class="num">Investment (1 lot)</th><th class="num">GMP</th><th class="num" title="GMP × lot">Est. P/L (1 lot)</th><th>Listing</th>';
     rows = list.map(u => `<tr><td>${ipoNameCell(u)}</td><td>${escapeHTML(u.dates || 'TBA')}</td><td>${escapeHTML(u.priceBand || 'TBA')}</td><td class="num">${lotCell(u)}</td><td class="num">${ipoRupee(u.minInvest)}</td><td class="num">${u.gmp !== null && u.gmp !== undefined ? ipoSigned(u.gmp, '', '₹') + (u.gmpPct !== null ? ` <span class="ipo-flat">(${u.gmpPct}%)</span>` : '') : '<span class="ipo-flat">Not yet</span>'}</td><td class="num">${plCell(lotPL(u))}</td><td>${escapeHTML(u.listingDate || '—')}</td></tr>`);

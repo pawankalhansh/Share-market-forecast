@@ -19,13 +19,13 @@
 <body>
 
   <header>
-    <div class="logo">
+    <a class="logo" href="./" onclick="return goHome(event)" title="Back to home" aria-label="Share Market Forecast — back to home">
       <div class="logo-icon" aria-hidden="true">📡</div>
       <div>
         <h1 class="logo-text">SHARE MARKET FORECAST</h1>
-        <div class="logo-sub">Indian Market Outlook, Levels &amp; IPO GMP</div>
+        <div class="logo-sub">Indian Market Outlook, Levels &amp; IPOs</div>
       </div>
-    </div>
+    </a>
     <div class="header-right">
       <button class="search-toggle" id="search-toggle" aria-label="Search stocks" onclick="toggleMobileSearch()">Search</button>
       <div class="search-wrap">
@@ -402,7 +402,7 @@ How the outlook is built (no AI, no randomness):
   <div class="ipo-wrap">
     <div class="panel ipo-panel" id="ipo-panel">
       <div class="panel-header">
-        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>IPO DASHBOARD — GMP, OPEN, UPCOMING &amp; LISTINGS</div>
+        <div class="panel-title" role="heading" aria-level="2"><span class="dot" style="background:var(--amber)"></span>IPO DASHBOARD — OPEN, UPCOMING &amp; LISTINGS</div>
         <div style="display:flex;gap:8px;align-items:center">
           <span class="tag" id="ipo-status-tag">LOADING</span>
           <button class="ipo-refresh" onclick="loadIpoData(true)" title="Refresh IPO data" aria-label="Refresh IPO data">↻</button>
@@ -411,13 +411,13 @@ How the outlook is built (no AI, no randomness):
       <div class="ipo-stats">
         <div class="ipo-stat"><div class="ipo-stat-label">Open now</div><div class="ipo-stat-val" id="ipo-stat-open">—</div><div class="ipo-stat-sub" id="ipo-stat-open-sub">&nbsp;</div></div>
         <div class="ipo-stat"><div class="ipo-stat-label">Upcoming</div><div class="ipo-stat-val" id="ipo-stat-up">—</div><div class="ipo-stat-sub" id="ipo-stat-up-sub">&nbsp;</div></div>
-        <div class="ipo-stat"><div class="ipo-stat-label">Top GMP (open)</div><div class="ipo-stat-val" id="ipo-stat-top">—</div><div class="ipo-stat-sub" id="ipo-stat-top-sub">&nbsp;</div></div>
+        <div class="ipo-stat"><div class="ipo-stat-label" id="ipo-stat-top-label">Top GMP (open)</div><div class="ipo-stat-val" id="ipo-stat-top">—</div><div class="ipo-stat-sub" id="ipo-stat-top-sub">&nbsp;</div></div>
         <div class="ipo-stat"><div class="ipo-stat-label">Listed in gain / loss</div><div class="ipo-stat-val" id="ipo-stat-gl">—</div><div class="ipo-stat-sub" id="ipo-stat-gl-sub">&nbsp;</div></div>
         <div class="ipo-stat"><div class="ipo-stat-label">Avg listing gain (recent)</div><div class="ipo-stat-val" id="ipo-stat-avg">—</div><div class="ipo-stat-sub" id="ipo-stat-avg-sub">&nbsp;</div></div>
       </div>
       <div class="ipo-toolbar">
         <div class="ipo-tabs" role="tablist">
-          <button class="ipo-tab active" data-ipo-tab="open" onclick="setIpoTab('open')">Open / Live GMP<span class="count" id="ipo-count-open"></span></button>
+          <button class="ipo-tab active" data-ipo-tab="open" onclick="setIpoTab('open')">Open now<span class="count" id="ipo-count-open"></span></button>
           <button class="ipo-tab" data-ipo-tab="upcoming" onclick="setIpoTab('upcoming')">Upcoming<span class="count" id="ipo-count-upcoming"></span></button>
           <button class="ipo-tab" data-ipo-tab="closed" onclick="setIpoTab('closed')">Closed · Awaiting listing<span class="count" id="ipo-count-closed"></span></button>
           <button class="ipo-tab" data-ipo-tab="listed" onclick="setIpoTab('listed')">Latest listings<span class="count" id="ipo-count-listed"></span></button>
@@ -430,7 +430,7 @@ How the outlook is built (no AI, no randomness):
       </div>
       <div class="ipo-table-wrap" id="ipo-body"><div class="ipo-empty">Loading IPO data…</div></div>
       <div class="ipo-foot">
-        <span>GMP is an unofficial grey-market indicator, not a guarantee of listing price. Not investment advice.</span>
+        <span id="ipo-foot-note">GMP is an unofficial grey-market indicator, not a guarantee of listing price. Not investment advice.</span>
         <span id="ipo-source">Source: <a href="https://ipowatch.in" target="_blank" rel="noopener">IPOWatch</a></span>
       </div>
     </div>

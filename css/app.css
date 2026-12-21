@@ -151,7 +151,11 @@ header {
   display: flex;
   align-items: center;
   gap: 12px;
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
 }
+.logo:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 8px; }
 
 .logo-icon {
   width: 36px;

@@ -6,7 +6,7 @@ export const IPO_SOURCE = 'https://ipowatch.in';
 export const IG_SOURCE = 'https://www.investorgain.com';
 export const IPO_PAGES = {
   // investorgain: primary for GMP / open / upcoming / closed (correct lot sizes, subscription, allotment & listing dates)
-  ig: `${IG_SOURCE}/report/live-ipo-gmp/331/`,
+  ig: `${IG_SOURCE}/report/ipo-gmp-live/331/`, // moved from /report/live-ipo-gmp/331/ in Dec 2026
   // investorgain GMP performance tracker: listed IPOs with last GMP vs actual listing price
   listed: `${IG_SOURCE}/report/ipo-gmp-performance-tracker/377/`,
   // IPOWatch: latest listings, and full fallback if investorgain is unavailable
@@ -83,8 +83,11 @@ function segmentOf(type) {
 // ── investorgain live GMP report ──────────────────────────────────────────
 // Name cell: <a>Company</a> + badges like "IPO"/"NSE SME"/"BSE SME" and status "U" | "O" | "CT" | "C" | "ALLOTTED".
 // GMP cell: "₹8.5 (4.75%) 8.50 ↓ / 8.50 ↑" (current, %, day low / high) or "₹-- (-%)" when not quoted.
+// Since SEBI's GMP advisories (23 Nov and 16 Dec 2026) investorgain dropped the GMP column; it is optional here.
+// Listed rows show "L@<price> (<gain>%)", with the price hidden behind Cloudflare's email obfuscation.
 function igStatus(badges) {
   if (badges.includes('ALLOTTED')) return 'Allotted';
+  if (badges.includes('LISTED')) return 'Listed';
   if (badges.includes('CT')) return 'Open';
   if (badges.includes('O')) return 'Open';
   if (badges.includes('C')) return 'Closed';
@@ -93,25 +96,26 @@ function igStatus(badges) {
 }
 
 export function parseInvestorgain(html) {
-  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'gmp') > -1 && col(t.headers, 'lot') > -1);
+  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'name') > -1 && col(t.headers, 'lot') > -1 && col(t.headers, 'listing') > -1);
   if (!table) return [];
   const h = table.headers;
   const i = {
     name: col(h, 'name'), gmp: col(h, 'gmp'), sub: col(h, 'sub'), price: col(h, 'price'), size: col(h, 'ipo size', 'size'),
-    lot: col(h, 'lot'), open: col(h, 'open'), close: col(h, 'close'), boa: col(h, 'boa'), listing: col(h, 'listing'), updated: col(h, 'updated')
+    lot: col(h, 'lot'), rating: col(h, 'rating'), open: col(h, 'open'), close: col(h, 'close'), boa: col(h, 'boa'), listing: col(h, 'listing'), updated: col(h, 'updated')
   };
   const firstDate = text => (String(text || '').match(/\d{1,2}-[A-Za-z]{3}/) || [''])[0];
   const out = [];
   for (const r of table.rows) {
     const raw = r.raw[i.name] || '';
     const badges = (raw.match(/<span[^>]*class="[^"]*badge[^"]*"[^>]*>[\s\S]*?<\/span>/gi) || []).map(b => cellText(b).toUpperCase());
+    if (/data-cfemail|L@/.test(raw)) badges.push('LISTED');
     // Company name is the link text; if there is no link, drop the badge words from the cell text
     const linkText = cellText((raw.match(/<a[^>]*>([\s\S]*?)<\/a>/i) || [])[1] || '');
     const name = linkText || badges.reduce((t, b) => t.split(b).join(' '), cellText(raw)).replace(/\s+/g, ' ').trim();
     const status = igStatus(badges);
     if (!name || !status) continue; // skips repeated header rows inside the table
-    const gmpText = r.cells[i.gmp] || '';
-    const quoted = !/₹\s*--/.test(gmpText);
+    const gmpText = i.gmp > -1 ? (r.cells[i.gmp] || '') : '';
+    const quoted = gmpText !== '' && !/₹\s*--/.test(gmpText);
     const g = quoted ? signedNum((gmpText.match(/₹\s*(-?[\d.,]+)/) || [])[1]) : null;
     const pctM = gmpText.match(/\((-?[\d.]+)%\)/);
     const range = gmpText.match(/([\d.]+)\s*↓\s*\/\s*([\d.]+)\s*↑/);
@@ -142,6 +146,7 @@ export function parseInvestorgain(html) {
       type: sme ? (badges.find(b => /SME/i.test(b)) || 'SME') : 'Mainboard',
       segment: sme ? 'SME' : 'Mainboard',
       status,
+      rating: i.rating > -1 ? ((r.raw[i.rating] || '').match(/🔥|&#128293;|&#x1F525;/gi) || []).length : 0,
       closingToday: badges.includes('CT'),
       updated: r.cells[i.updated] || ''
     });
@@ -153,7 +158,7 @@ export function parseInvestorgain(html) {
 // Columns: IPO | SYMBOL | LISTING DT | SIZE | SUB | GMP | PRICE | EST PRICE | LISTING PRICE | LISTING DAY CLOSE | CLOSING PRICE (LTP)
 // Price cells look like "₹192.00 (0.52%)".
 export function parseInvestorgainListed(html) {
-  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'listing price') > -1 && col(t.headers, 'gmp') > -1);
+  const table = parseHtmlTables(html || '', IG_SOURCE).find(t => col(t.headers, 'listing price') > -1 && col(t.headers, 'ipo') > -1);
   if (!table) return [];
   const h = table.headers;
   const i = {
@@ -173,7 +178,7 @@ export function parseInvestorgainListed(html) {
     const issue = num(r.cells[i.price]);
     const listed = pair(r.cells[i.list]);
     if (!name || !issue || listed.price === null) continue;
-    const g = /₹\s*--/.test(r.cells[i.gmp] || '') ? null : signedNum((String(r.cells[i.gmp] || '').match(/-?[\d.,]+/) || [])[0]);
+    const g = i.gmp < 0 || /₹\s*--/.test(r.cells[i.gmp] || '') ? null : signedNum((String(r.cells[i.gmp] || '').match(/-?[\d.,]+/) || [])[0]);
     const dayClose = pair(r.cells[i.close]);
     const ltp = pair(r.cells[i.ltp]);
     const sme = /\bSME\b/i.test(fullName + ' ' + cellText(raw));
@@ -335,9 +340,11 @@ export function buildIpoData(pages) {
   }
 
   if (ig.length) {
+    const live = ig.filter(x => x.status !== 'Listed');
     return {
-      gmp: ig,
-      upcoming: ig.filter(x => x.status === 'Upcoming'),
+      gmp: live,
+      gmpAvailable: live.some(x => x.gmp !== null),
+      upcoming: live.filter(x => x.status === 'Upcoming'),
       listings: listed,
       sources: { gmp: 'investorgain', listings: listedSource }
     };

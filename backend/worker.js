@@ -1,4 +1,4 @@
-import { IPO_PAGES, buildIpoData, parseInvestorgainListed, lotFromDetailPage, LISTED_LIMIT } from '../ipo-parser.js';
+import { IPO_PAGES, buildIpoData } from '../ipo-parser.js';
 import { NSE_ALL_INDICES, nseToSpark, GOOGLE_SENSEX_URL, googleSensexToSpark } from '../nse-indices.js';
 import { NEWS_FEEDS, parseRss, mergeNews } from '../news-feeds.js';
 
@@ -357,7 +357,7 @@ async function fetchText(url, cacheTtl = IPO_CACHE_SECONDS) {
 
 async function handleIpo(request, ctx) {
   const cache = caches.default;
-  const cacheKey = new Request('https://cache.internal/api/ipo/v3');
+  const cacheKey = new Request('https://cache.internal/api/ipo/v4');
   const fresh = new URL(request.url).searchParams.get('fresh') === '1';
   if (!fresh) {
     const hit = await cache.match(cacheKey);
@@ -374,12 +374,8 @@ async function handleIpo(request, ctx) {
   const pages = Object.fromEntries(entries);
   if (!pages.ig && !pages.gmp && !pages.upcoming) return jsonResponse({ error: 'IPO sources unavailable right now.' }, 502);
 
-  // Lot size of recently listed IPOs comes from each IPO's own page; a lot never changes, so cache it for a day
-  const listedUrls = parseInvestorgainListed(pages.listed).slice(0, LISTED_LIMIT).map(l => l.url).filter(Boolean);
-  const lotEntries = await Promise.all(listedUrls.map(async url => {
-    try { return [url, lotFromDetailPage(await fetchText(url, 86400))]; } catch { return [url, null]; }
-  }));
-  pages.lots = Object.fromEntries(lotEntries.filter(([, lot]) => lot));
+  // Lot sizes of recently listed IPOs come from the live report's own Lot column (it keeps listed rows),
+  // so the per-IPO detail pages (which no longer carry a GMP history) are not fetched any more.
 
   const data = { ...buildIpoData(pages), fetchedAt: new Date().toISOString() };
   const res = new Response(JSON.stringify(data), {

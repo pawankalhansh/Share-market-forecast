@@ -2,7 +2,7 @@
 // Pages and the site's own files: network first (so updates show up at once), cache as the offline fallback.
 // Market data (Worker API, proxies, Yahoo, TradingView…) is never cached here: the page keeps its own last
 // snapshot in localStorage and labels it as cached when it is shown offline.
-const CACHE_NAME = 'market-forecast-v14';
+const CACHE_NAME = 'market-forecast-v15';
 const CORE = [
   './',
   './index.html',
